@@ -6,15 +6,6 @@ What's planned for Pilot Stats, roughly in order. Released work is in the [chang
 
 1. **AA Desktop integration, the app side.** Pilot Stats' half is done (see below). What's left lives in the AA Desktop app: running from the tray with a Pilot Stats panel, and an installer with updates. The in-browser folder scanner on the Upload page stays for everyone else.
 
-## Done, not released yet
+## Released
 
-These are merged and listed under "Unreleased" in the [changelog](CHANGELOG.md). They ship with the next release.
-
-- **ISK per hour.** Bounty and mission payouts earned during a logged session, divided by its length. Shown on the session page, and as a leaderboard column weighted by logged hours.
-- **Damage-over-time chart on the session page.** Per-minute DPS and reps for the session, to show ramp-up, downtime between waves, and when logi was busy.
-- **Personal trends.** A "My Stats" page with DPS, ISK/h and rats killed per week, and the pilot's personal records.
-- **Activity type per session.** Sessions are classified as ratting, incursions, abyssals, missions or other, so the leaderboard can compare like with like.
-- **Corporation and alliance totals.** Totals per corporation or alliance next to the per-pilot leaderboard, plus a CSV export.
-- **MariaDB in CI.** The test suite also runs on MariaDB 10.11 and 11.8, not only SQLite.
-- **Leaderboard caching.** The leaderboard, the My Uploads rank and the dashboard widget reuse a cached board, cleared as soon as new sessions, payouts or killmails arrive.
-- **AA Desktop upload endpoint.** An optional hook the AA Desktop app uses to upload new and grown Gamelogs, signed in with the pilot's Alliance Auth login.
+**v0.2.0** shipped everything from the previous roadmap: ISK per hour (with the ESS share), the damage-over-time chart, My Stats, activity types, corporation and alliance totals with CSV export, MariaDB in CI, leaderboard caching, and the AA Desktop upload endpoint. Details are in the [changelog](CHANGELOG.md).

@@ -1,8 +1,16 @@
 # Changelog
 
-## Unreleased
+## v0.2.0
 
-Run `migrate` (adds `0004_combatlogupload_payout_isk`, `0005_combatlogupload_timeline` and `0006_combatlogupload_activity`), then `collectstatic`. Then run `python manage.py pilotstats_classify` once to give stored sessions their activity. Existing sessions from the last month get their ISK per hour at the next hourly wallet pull.
+To upgrade:
+
+1. `pip install -U aa-pilotstats`
+2. `python manage.py migrate` (adds `0004_combatlogupload_payout_isk`, `0005_combatlogupload_timeline` and `0006_combatlogupload_activity`)
+3. `python manage.py collectstatic`
+4. Restart Auth (gunicorn and the Celery workers).
+5. `python manage.py pilotstats_classify`, once. It gives stored sessions their activity, and sessions from the last month their ISK per hour (with the ESS share). Without it, ISK per hour fills in at the next hourly wallet pull, and older sessions stay unclassified.
+
+No new settings are required. The new optional ones are `PILOTSTATS_PAYOUT_TAIL_MINUTES`, `PILOTSTATS_ESS_MAX_DELAY_HOURS` and `PILOTSTATS_LEADERBOARD_CACHE_SECONDS` (see the README).
 
 - **ISK per hour.** Each session stores the bounty and mission payouts its character earned from the first combat line until 20 minutes after the last one, the bounty tick interval (`PILOTSTATS_PAYOUT_TAIL_MINUTES`).
   - **Session page:** a new "ISK per hour" tile.
