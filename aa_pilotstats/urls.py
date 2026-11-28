@@ -22,4 +22,5 @@ urlpatterns = [
     path("fleets/track/", views.track_fleet, name="track_fleet"),
     path("fleets/<int:pk>/", views.fleet_detail, name="fleet"),
     path("fleets/<int:pk>/stop/", views.stop_fleet, name="stop_fleet"),
+    path("status/", views.status_page, name="status"),
 ]

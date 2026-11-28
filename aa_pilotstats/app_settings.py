@@ -31,6 +31,10 @@ FLEET_SCOPE = "esi-fleets.read_fleet.v1"
 # window so a journal id is never seen twice; daily totals are kept forever.
 PAYOUT_RETENTION_DAYS = int(getattr(settings, "PILOTSTATS_PAYOUT_RETENTION_DAYS", 35))
 
+# Delete combat-log sessions older than this many days (0: keep them all).
+# Daily payout and rat totals are kept either way.
+SESSION_RETENTION_DAYS = int(getattr(settings, "PILOTSTATS_SESSION_RETENTION_DAYS", 0))
+
 # Kills and fleet hulls are matched to a Gamelog session when they fall
 # within this many minutes of it. Payouts use PAYOUT_TAIL_MINUTES below.
 SESSION_LINK_MINUTES = int(getattr(settings, "PILOTSTATS_SESSION_LINK_MINUTES", 15))

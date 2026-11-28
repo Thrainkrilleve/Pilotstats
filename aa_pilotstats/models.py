@@ -40,6 +40,8 @@ class General(models.Model):
             # Viewing the leaderboard, sessions, and events is any logged-in
             # member. This permission is the upload (and delete) gate.
             ("basic_access", "Can upload Pilot Stats combat logs"),
+            # Admins and whoever keeps the install running: the Status page.
+            ("view_status", "Can see Pilot Stats' background task status"),
         )
 
 
@@ -725,3 +727,30 @@ class DiscordPost(models.Model):
 
     def __str__(self) -> str:
         return f"{self.kind} {self.key} ({self.status})"
+
+
+# ---------------------------------------------------------------------------
+# Background task runs (Status page)
+# ---------------------------------------------------------------------------
+
+
+class TaskRun(models.Model):
+    """When each scheduled task last ran, last succeeded and last failed (tasks.record_run)."""
+
+    name = models.CharField(max_length=64, primary_key=True)
+    last_started = models.DateTimeField(null=True, blank=True)
+    last_success = models.DateTimeField(null=True, blank=True)
+    last_error = models.CharField(max_length=255, blank=True)
+    error_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = _("task run")
+        verbose_name_plural = _("task runs")
+
+    def __str__(self) -> str:
+        return self.name
+
+    @property
+    def failing(self) -> bool:
+        """The latest outcome was an error."""
+        return bool(self.error_at and (not self.last_success or self.error_at >= self.last_success))

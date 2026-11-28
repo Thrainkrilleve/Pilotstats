@@ -157,3 +157,23 @@ if find_spec("aa_desktop_bridge") is not None:
             "desktop.pilotstats.upload": "Upload combat logs from AA Desktop",
         },
     }
+
+# The README's beat block, so the pilotstats.W002 system check (tasks missing
+# from the schedule) stays quiet in tests. Nothing runs beat here.
+from celery.schedules import crontab  # noqa: E402
+
+CELERYBEAT_SCHEDULE = {
+    "pilotstats_pull_wallet_journals": {
+        "task": "aa_pilotstats.tasks.pull_all_wallet_journals", "schedule": crontab(minute="7"),
+    },
+    "pilotstats_drain_r2z2": {"task": "aa_pilotstats.tasks.drain_r2z2", "schedule": crontab(minute="*")},
+    "pilotstats_poll_tracked_fleets": {
+        "task": "aa_pilotstats.tasks.poll_tracked_fleets", "schedule": crontab(minute="*"),
+    },
+    "pilotstats_purge_old_data": {
+        "task": "aa_pilotstats.tasks.purge_old_data", "schedule": crontab(minute="23", hour="4"),
+    },
+    "pilotstats_post_discord_daily": {
+        "task": "aa_pilotstats.tasks.post_discord_daily", "schedule": crontab(minute="*/5"),
+    },
+}

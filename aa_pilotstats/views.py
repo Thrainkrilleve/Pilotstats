@@ -46,7 +46,7 @@ from esi.decorators import token_required
 from esi.exceptions import HTTPClientError
 from esi.models import Token
 
-from . import compare, fleets, payouts, tasks, trends, typenames
+from . import compare, fleets, payouts, status, tasks, trends, typenames
 from .app_settings import (
     FLEET_SCOPE,
     PAYOUT_TAIL_MINUTES,
@@ -948,6 +948,17 @@ def stop_fleet(request, pk):
 # ---------------------------------------------------------------------------
 # Dashboard teaser
 # ---------------------------------------------------------------------------
+
+
+@login_required
+@permission_required("pilotstats.view_status", raise_exception=True)
+def status_page(request):
+    """Background tasks and data sources at a glance, for whoever runs the install."""
+    checks = status.checks()
+    return render(request, "pilotstats/status.html", {
+        "checks": checks,
+        "overall": status.worst(checks),
+    })
 
 
 def pilotstats_dashboard(request) -> str:
