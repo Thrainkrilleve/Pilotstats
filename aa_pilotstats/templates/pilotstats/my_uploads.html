@@ -1,5 +1,5 @@
 {% extends 'pilotstats/base.html' %}
-{% load i18n %}
+{% load i18n static %}
 
 {% block pilotstats_content %}
 <h1 class="mb-3">{% trans "My Uploads" %}</h1>
@@ -33,13 +33,31 @@
 </div>
 {% endif %}
 
+<form method="get" action="{% url 'pilotstats:compare_sessions' %}" data-compare-form data-compare-max="{{ compare_max }}">
+{% if compare_with and compare_with.uploaded_by_id != request.user.id %}
+<input type="hidden" name="ids" value="{{ compare_with.pk }}" data-compare-fixed>
+<div class="alert alert-info small">
+    {% blocktrans trimmed with name=compare_with.character.character_name started=compare_with.session_started|date:"Y-m-d H:i" %}
+    Comparing with {{ name }}'s session from {{ started }}. Tick your sessions to put next to it.
+    {% endblocktrans %}
+</div>
+{% endif %}
 <div class="card bg-body-tertiary text-body">
     <div class="card-body">
         {% if uploads %}
+        <div class="d-flex align-items-center flex-wrap gap-2 mb-2">
+            <button type="submit" class="btn btn-sm btn-outline-secondary" data-compare-button>
+                <i class="fas fa-columns fa-fw"></i> {% trans "Compare selected" %}
+            </button>
+            <span class="text-body-secondary small">
+                {% blocktrans trimmed %}Tick 2 to {{ compare_max }} sessions.{% endblocktrans %}
+            </span>
+        </div>
         <div class="pstats-table-scroll">
         <table class="table table-hover align-middle mb-0">
             <thead>
                 <tr>
+                    <th><span class="visually-hidden">{% trans "Compare" %}</span></th>
                     <th>{% trans "Character" %}</th>
                     <th>{% trans "File" %}</th>
                     <th>{% trans "Uploaded" %}</th>
@@ -53,6 +71,11 @@
             <tbody>
                 {% for u in uploads %}
                 <tr>
+                    <td>
+                        <input class="form-check-input" type="checkbox" name="ids" value="{{ u.pk }}"
+                               aria-label="{% blocktrans with name=u.character.character_name file=u.source_filename %}Compare {{ name }}, {{ file }}{% endblocktrans %}"
+                               {% if compare_with.pk == u.pk %}checked{% endif %}>
+                    </td>
                     <td><a href="{% url 'pilotstats:session' u.pk %}">{{ u.character.character_name }}</a></td>
                     <td class="text-body-secondary small">{{ u.source_filename }}</td>
                     <td class="text-body-secondary small">{{ u.uploaded_at }}</td>
@@ -80,4 +103,10 @@
         {% endif %}
     </div>
 </div>
+</form>
 {% endblock %}
+
+{% block extra_javascript %}
+{{ block.super }}
+<script src="{% static 'pilotstats/js/compare_select.js' %}" defer></script>
+{% endblock extra_javascript %}
