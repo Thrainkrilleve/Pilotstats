@@ -1,0 +1,81 @@
+{% extends 'pilotstats/base.html' %}
+{% load i18n static pilotstats %}
+
+{% block pilotstats_content %}
+{% if perms.pilotstats.basic_access %}
+<p class="text-body-secondary small mb-2"><a href="{% url 'pilotstats:my_uploads' %}">{% trans "My Uploads" %}</a></p>
+{% endif %}
+<h1 class="h3 mb-3">{% trans "Compare sessions" %}</h1>
+
+<div class="pstats-panel bg-body-tertiary text-body mb-3">
+    <div class="pstats-panel-title text-body-secondary">{% trans "Damage dealt per second" %}</div>
+    {% if chart %}
+    <div class="pstats-chart-wrap"
+         data-label-axis="{% trans 'per second' %}"
+         data-label-minutes="{% trans 'minutes into the session' %}"
+         data-unavailable="{% trans 'The chart library could not load (blocked or offline).' %}">
+        <canvas id="pstats-compare-chart" role="img" aria-label="{% trans 'Damage dealt per second for each session, from its start' %}"></canvas>
+    </div>
+    {% if chart|length < sessions|length %}
+    <p class="text-body-secondary small mb-0 mt-1">
+        {% trans "Sessions uploaded before charts existed aren't drawn. Upload the same log file again to add one." %}
+    </p>
+    {% endif %}
+    {{ chart|json_script:"pstats-compare-data" }}
+    {% else %}
+    <span class="text-body-secondary small">{% trans "None of these sessions has chart data." %}</span>
+    {% endif %}
+</div>
+
+<div class="card bg-body-tertiary text-body">
+    <div class="card-body">
+        <div class="pstats-table-scroll">
+        <table class="table align-middle mb-0 pstats-compare">
+            <thead>
+                <tr>
+                    <th></th>
+                    {% for session in sessions %}
+                    <th class="text-end">
+                        <span class="pstats-swatch pstats-swatch-{{ forloop.counter }}" aria-hidden="true"></span>
+                        <a href="{% url 'pilotstats:session' session.pk %}">{% blocktrans with n=forloop.counter %}Session {{ n }}{% endblocktrans %}</a>
+                    </th>
+                    {% endfor %}
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in rows %}
+                {% ifchanged row.group %}{% if row.group == "quality" %}
+                <tr class="pstats-compare-group">
+                    <th colspan="{{ sessions|length|add:1 }}" class="text-body-secondary small">{% trans "Hit quality, share of shots fired" %}</th>
+                </tr>
+                {% endif %}{% endifchanged %}
+                <tr>
+                    <th scope="row" class="fw-normal"{% if row.hint %} title="{{ row.hint }}"{% endif %}>{{ row.label }}</th>
+                    {% for value in row.values %}
+                    <td class="text-end pstats-num{% if row.group %} pstats-col-{{ row.group }}{% endif %}{% if forloop.counter0 in row.best %} pstats-best{% endif %}">
+                        {% if value is None or value == "" %}<span class="text-body-secondary">—</span>
+                        {% elif row.kind == "number" %}{{ value|floatformat:"0g" }}
+                        {% elif row.kind == "rate" %}{{ value|floatformat:"1g" }}
+                        {% elif row.kind == "percent" %}{{ value|floatformat:0 }}%
+                        {% elif row.kind == "isk" %}{{ value|isk }}
+                        {% else %}{{ value }}{% endif %}
+                        {% if forloop.counter0 in row.best %}<span class="visually-hidden">({% trans "best" %})</span>{% endif %}
+                    </td>
+                    {% endfor %}
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        </div>
+        <p class="text-body-secondary small mb-0 mt-2">{% trans "Bold marks the best value in a row. Times are EVE time." %}</p>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_javascript %}
+{{ block.super }}
+{% if chart %}
+{% include "bundles/chart-js.html" %}
+<script src="{% static 'pilotstats/js/compare_chart.js' %}" defer></script>
+{% endif %}
+{% endblock extra_javascript %}

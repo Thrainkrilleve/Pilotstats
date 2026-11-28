@@ -191,6 +191,11 @@
     <a href="{% url 'pilotstats:session' session.pk %}" class="btn btn-outline-secondary">{% trans "Open this session" %}</a>
     {% endif %}
     <a href="{% url 'pilotstats:leaderboard' %}" class="btn btn-outline-secondary">{% trans "View leaderboard" %}</a>
+    {% if perms.pilotstats.basic_access %}
+    <a href="{% url 'pilotstats:my_uploads' %}?compare={{ session.pk }}" class="btn btn-outline-secondary">
+        <i class="fas fa-columns fa-fw"></i> {% trans "Compare with…" %}
+    </a>
+    {% endif %}
     {% if can_delete %}
     <a href="{% url 'pilotstats:delete_upload' session.pk %}" class="btn btn-outline-danger">{% trans "Delete" %}</a>
     {% endif %}

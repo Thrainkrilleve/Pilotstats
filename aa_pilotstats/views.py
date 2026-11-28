@@ -46,7 +46,7 @@ from esi.decorators import token_required
 from esi.exceptions import HTTPClientError
 from esi.models import Token
 
-from . import fleets, payouts, tasks, trends, typenames
+from . import compare, fleets, payouts, tasks, trends, typenames
 from .app_settings import (
     FLEET_SCOPE,
     PAYOUT_TAIL_MINUTES,
@@ -572,6 +572,31 @@ def session_detail(request, pk):
     })
 
 
+@login_required
+def compare_sessions(request):
+    """Two to four sessions side by side. Any member can open any session, so any can be compared."""
+    ids = compare.session_ids(request.GET)
+    if len(ids) > compare.MAX_SESSIONS:
+        messages.warning(
+            request,
+            _("Up to %(n)d sessions can be compared at once; showing the first %(n)d.")
+            % {"n": compare.MAX_SESSIONS},
+        )
+        ids = ids[: compare.MAX_SESSIONS]
+    found = CombatLogUpload.objects.select_related("character").in_bulk(ids)
+    sessions = [found[pk] for pk in ids if pk in found]
+    if len(sessions) < compare.MIN_SESSIONS:
+        messages.warning(request, _("Pick at least two sessions to compare."))
+        if request.user.has_perm("pilotstats.basic_access"):
+            return redirect("pilotstats:my_uploads")
+        return redirect("pilotstats:leaderboard")
+    return render(request, "pilotstats/compare.html", {
+        "sessions": sessions,
+        "rows": compare.table(sessions),
+        "chart": compare.chart(sessions),
+    })
+
+
 # Key for a session's ESS share in the Payouts tile (not a journal type).
 ESS_SHARE = "ess_share"
 
@@ -666,7 +691,7 @@ def my_stats(request):
 # ---------------------------------------------------------------------------
 
 
-def _my_uploads_context(user, confirm_delete=None):
+def _my_uploads_context(user, confirm_delete=None, compare_with=None):
     uploads = (
         CombatLogUpload.objects.filter(uploaded_by=user)
         .select_related("character")
@@ -678,13 +703,27 @@ def _my_uploads_context(user, confirm_delete=None):
         "last_session": uploads.first(),
         "rank": rank_of(rows, user),
         "confirm_delete": confirm_delete,
+        "compare_with": compare_with,
+        "compare_max": compare.MAX_SESSIONS,
     }
 
 
 @login_required
 @permission_required("pilotstats.basic_access", raise_exception=True)
 def my_uploads(request):
-    return render(request, "pilotstats/my_uploads.html", _my_uploads_context(request.user))
+    compare_with = None
+    picked = request.GET.get("compare", "")
+    if picked.isdigit():
+        # "Compare with..." from a session page: that session starts ticked,
+        # or is carried along when it's another pilot's.
+        compare_with = (
+            CombatLogUpload.objects.select_related("character").defer(*DETAIL_FIELDS)
+            .filter(pk=int(picked)).first()
+        )
+    return render(
+        request, "pilotstats/my_uploads.html",
+        _my_uploads_context(request.user, compare_with=compare_with),
+    )
 
 
 @login_required
