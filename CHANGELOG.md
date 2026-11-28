@@ -10,6 +10,11 @@ Upgrade steps for the next release: `python manage.py migrate` (adds `0007_comba
 - **Re-reading older sessions.** Sessions now record which parser version read them (new `parse_version` field; everything stored before this is version 1). Uploading the same log file again re-reads a session stored by an older version, so it picks up the weapon breakdown (and the damage chart, for sessions older than that). This replaces the chart-only re-upload from v0.2.0, and still only works for your own sessions. A re-upload of a session that's already current is still a duplicate.
   - **Folder scanning:** the characters JSON (`upload/characters.json` and the AA Desktop `characters` route) now includes `parse_version`. The Upload page's scanner re-sends a file the server read with an older parser, so "Resume scanning" refreshes recent sessions on its own. Older files need "Include logs older than 7 days" ticked, as before.
 
+- **Compare sessions.** A new page puts two to four sessions side by side (`sessions/compare/?ids=1,2,3`).
+  - **Table:** pilot, start, activity, duration, damage dealt and received, DPS, hit rate, reps, ISK per hour, top weapon and the hit-quality mix, one column per session. The best damage, DPS, hit rate, reps given and ISK per hour are in bold.
+  - **Chart:** damage dealt per second for each session, lined up on minutes since that session started.
+  - **Picking sessions:** tick them on My Uploads and press "Compare selected", or use "Compare with…" on any session page, which opens My Uploads with that session already picked (another pilot's session is carried along). Any member can compare any sessions, the same as opening them.
+
 ## v0.2.0
 
 To upgrade:
