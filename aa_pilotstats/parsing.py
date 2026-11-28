@@ -87,6 +87,16 @@ TIMELINE_SERIES = ("damage_out", "damage_in", "remote_rep_in", "remote_rep_out")
 TIMELINE_BUCKETS = (60, 120, 300, 600, 900, 1800, 3600)
 TIMELINE_MAX_POINTS = 360
 
+# Per-weapon breakdown of outgoing fire: the busiest weapons by damage, the
+# rest folded into one "Other" row so the rows still add up to the totals.
+WEAPONS_LIMIT = 12
+WEAPONS_OTHER = "Other"
+
+# Bumped whenever summarize() starts storing something new. A session stored
+# by an older version is re-read when its pilot uploads the same file again
+# (version 1: everything before the weapon breakdown).
+PARSE_VERSION = 2
+
 
 @dataclass
 class CombatEvent:
@@ -227,6 +237,7 @@ def summarize(events: Iterable[CombatEvent]) -> dict:
     first_ts = last_ts = None
     feed: list = []
     per_minute: list = []  # (timestamp, kind, amount) for the timeline
+    weapons: dict = {}
 
     for e in events:
         if first_ts is None or e.timestamp < first_ts:
@@ -245,6 +256,9 @@ def summarize(events: Iterable[CombatEvent]) -> dict:
                 "party": e.other_party,
                 "quality": e.quality,
             })
+
+        if e.kind in ("damage_out", "miss_out"):
+            _add_weapon(weapons, e)
 
         if e.kind == "damage_out":
             damage_out += e.amount
@@ -289,7 +303,66 @@ def summarize(events: Iterable[CombatEvent]) -> dict:
         "reps_by_healer": top(reps_by_healer),
         "reps_by_recipient": top(reps_by_recipient),
         "timeline": build_timeline(per_minute, first_ts, last_ts),
+        "weapons_out": weapon_rows(weapons),
     }
+
+
+def _new_weapon_row() -> dict:
+    return {"damage": 0, "hits": 0, "misses": 0, "max_hit": 0, "quality": {}}
+
+
+def _add_weapon(weapons: dict, event: CombatEvent) -> None:
+    row = weapons.setdefault(event.weapon or WEAPONS_OTHER, _new_weapon_row())
+    if event.kind == "damage_out":
+        row["damage"] += event.amount
+        row["hits"] += 1
+        row["max_hit"] = max(row["max_hit"], event.amount)
+    else:
+        row["misses"] += 1
+    quality = event.quality or "Misses"
+    row["quality"][quality] = row["quality"].get(quality, 0) + 1
+
+
+def _merge_weapon_rows(rows) -> dict:
+    merged = _new_weapon_row()
+    for row in rows:
+        for key in ("damage", "hits", "misses"):
+            merged[key] += row[key]
+        merged["max_hit"] = max(merged["max_hit"], row["max_hit"])
+        for quality, count in row["quality"].items():
+            merged["quality"][quality] = merged["quality"].get(quality, 0) + count
+    return merged
+
+
+def weapon_rows(weapons: dict, limit: int = WEAPONS_LIMIT) -> list:
+    """Per-weapon rows, most damage first, JSON-ready.
+
+    ``[{"weapon", "damage", "hits", "misses", "max_hit", "quality": [[q, n], ...]}]``
+
+    At most ``limit`` rows: past that, the smallest weapons are merged into
+    one "Other" row, which also holds lines with no weapon name. "Other" is
+    always last.
+    """
+    named = sorted(
+        ((name, row) for name, row in weapons.items() if name != WEAPONS_OTHER),
+        key=lambda item: (-item[1]["damage"], -(item[1]["hits"] + item[1]["misses"]), item[0]),
+    )
+    rest = [weapons[WEAPONS_OTHER]] if WEAPONS_OTHER in weapons else []
+    if len(named) + (1 if rest else 0) > limit:
+        rest = [row for _, row in named[limit - 1:]] + rest
+        named = named[: limit - 1]
+    ranked = named + ([(WEAPONS_OTHER, _merge_weapon_rows(rest))] if rest else [])
+    return [
+        {
+            "weapon": name,
+            "damage": row["damage"],
+            "hits": row["hits"],
+            "misses": row["misses"],
+            "max_hit": row["max_hit"],
+            "quality": [[q, row["quality"][q]] for q in QUALITY_ORDER if row["quality"].get(q)],
+        }
+        for name, row in ranked
+    ]
 
 
 def build_timeline(samples, first_ts, last_ts) -> dict:

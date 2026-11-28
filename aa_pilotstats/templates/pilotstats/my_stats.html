@@ -129,6 +129,42 @@
         </div>
     </div>
 </div>
+
+<div class="pstats-panel bg-body-tertiary text-body mt-3">
+    <div class="pstats-panel-title text-body-secondary">{% trans "Your weapons" %}</div>
+    {% if weapons.rows %}
+    <div class="pstats-table-scroll">
+    <table class="pstats-mini-table pstats-weapons">
+        <thead>
+            <tr class="text-body-secondary">
+                <th>{% trans "Weapon" %}</th>
+                <th class="text-end">{% trans "Damage" %}</th>
+                <th class="text-end" title="{% trans 'Shots that hit, of all shots fired' %}">{% trans "Hit rate" %}</th>
+                <th class="text-end">{% trans "Sessions" %}</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for weapon in weapons.rows %}
+            <tr>
+                <td>{{ weapon.weapon }}</td>
+                <td class="pstats-amt pstats-dmg">{{ weapon.damage|floatformat:"0g" }}</td>
+                <td class="pstats-amt">{{ weapon.hit_rate|floatformat:0 }}%</td>
+                <td class="pstats-amt">{{ weapon.sessions }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    </div>
+    {% else %}
+    <span class="text-body-secondary">{% trans "No weapon data in the last weeks yet." %}</span>
+    {% endif %}
+    <p class="text-body-secondary small mb-0 mt-2">
+        {% blocktrans count counter=weapons.counted %}From {{ counter }} session in the last {{ week_count }} weeks.{% plural %}From {{ counter }} sessions in the last {{ week_count }} weeks.{% endblocktrans %}
+        {% if weapons.missing %}
+        {% blocktrans count counter=weapons.missing %}{{ counter }} older session has no weapon breakdown yet: upload its log file again (or resume folder scanning) to add it.{% plural %}{{ counter }} older sessions have no weapon breakdown yet: upload their log files again (or resume folder scanning) to add them.{% endblocktrans %}
+        {% endif %}
+    </p>
+</div>
 {% endblock %}
 
 {% block extra_javascript %}

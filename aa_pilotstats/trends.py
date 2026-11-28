@@ -149,3 +149,41 @@ def records(user) -> dict:
         "payout_day": best_day(PayoutDaily, "amount"),
         "rats_day": best_day(NpcKillDaily, "count"),
     }
+
+
+WEAPONS_SHOWN = 10
+
+
+def weapons(user, weeks=WEEKS, now=None) -> dict:
+    """The pilot's weapons over the last *weeks* weeks, summed over sessions.
+
+    ``{"rows": [{"weapon", "damage", "hits", "misses", "hit_rate", "sessions"}],
+       "counted": n, "missing": n}``. Only sessions read with the weapon
+    breakdown count; ``missing`` is how many sessions in the window were read
+    before it existed (uploading their files again adds them).
+    """
+    now = now or timezone.now()
+    since = week_start(now) - timedelta(weeks=weeks - 1)
+    totals: dict = {}
+    counted = missing = 0
+    for session in (
+        CombatLogUpload.objects.filter(uploaded_by=user, session_started__gte=since)
+        .only("pk", "weapons_out", "parse_version")
+    ):
+        if session.needs_reread and not session.weapons_out:
+            missing += 1
+            continue
+        counted += 1
+        for weapon in session.weapons_out or []:
+            row = totals.setdefault(weapon["weapon"], {
+                "weapon": weapon["weapon"], "damage": 0, "hits": 0, "misses": 0, "sessions": 0,
+            })
+            row["damage"] += weapon["damage"]
+            row["hits"] += weapon["hits"]
+            row["misses"] += weapon["misses"]
+            row["sessions"] += 1
+    rows = sorted(totals.values(), key=lambda row: (-row["damage"], row["weapon"]))[:WEAPONS_SHOWN]
+    for row in rows:
+        shots = row["hits"] + row["misses"]
+        row["hit_rate"] = row["hits"] * 100 / shots if shots else 0
+    return {"rows": rows, "counted": counted, "missing": missing}

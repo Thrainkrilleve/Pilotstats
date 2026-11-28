@@ -131,6 +131,51 @@
 </div>
 
 <div class="pstats-panel bg-body-tertiary text-body mb-3">
+    <div class="pstats-panel-title text-body-secondary">{% trans "Weapons" %}</div>
+    {% with weapons=session.weapon_table %}
+    {% if weapons %}
+    <div class="pstats-table-scroll">
+    <table class="pstats-mini-table pstats-weapons">
+        <thead>
+            <tr class="text-body-secondary">
+                <th>{% trans "Weapon" %}</th>
+                <th class="text-end">{% trans "Damage" %}</th>
+                <th class="text-end">{% trans "Share" %}</th>
+                <th class="text-end" title="{% trans 'Damage from this weapon divided by the whole session length' %}">{% trans "DPS" %}</th>
+                <th class="text-end" title="{% trans 'Shots that hit, of all shots fired' %}">{% trans "Hit rate" %}</th>
+                <th class="text-end">{% trans "Best hit" %}</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for weapon in weapons %}
+            <tr>
+                <td>
+                    {{ weapon.weapon }}
+                    <div class="pstats-stack" role="img" aria-label="{% trans 'Hit quality' %}: {% for quality, count, pct in weapon.quality_pct %}{{ quality }} {{ count }}{% if not forloop.last %}, {% endif %}{% endfor %}">
+                        {% for quality, count, pct in weapon.quality_pct %}<div class="pstats-bar-fill q-{{ quality|slugify }}" style="width: {{ pct|stringformat:'.2f' }}%" title="{{ quality }}: {{ count }}"></div>{% endfor %}
+                    </div>
+                </td>
+                <td class="pstats-amt pstats-dmg">{{ weapon.damage|floatformat:"0g" }}</td>
+                <td class="pstats-amt">{{ weapon.share|floatformat:0 }}%</td>
+                <td class="pstats-amt">{{ weapon.dps|floatformat:1 }}</td>
+                <td class="pstats-amt">{{ weapon.hit_rate|floatformat:0 }}%</td>
+                <td class="pstats-amt">{{ weapon.max_hit|floatformat:"0g" }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    </div>
+    {% elif session.needs_reread %}
+    <span class="text-body-secondary small">
+        {% trans "No weapon breakdown for this session: it was read before weapons were tracked. Upload the same log file again to add it." %}
+    </span>
+    {% else %}
+    <span class="text-body-secondary">{% trans "no shots fired" %}</span>
+    {% endif %}
+    {% endwith %}
+</div>
+
+<div class="pstats-panel bg-body-tertiary text-body mb-3">
     <div class="pstats-panel-title text-body-secondary">{% trans "Recent Activity" %}</div>
     <div class="pstats-feed">
         {% for item in session.feed %}

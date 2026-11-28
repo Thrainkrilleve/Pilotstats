@@ -21,6 +21,7 @@ from allianceauth.tests.auth_utils import AuthUtils
 
 from .. import views
 from ..models import CombatLogUpload
+from ..parsing import PARSE_VERSION
 from .test_views import GROWN_LOG, SAMPLE_LOG
 
 JSON = {"HTTP_ACCEPT": "application/json"}
@@ -145,7 +146,9 @@ class ScannerCharactersTests(TestCase):
     def test_lists_only_the_users_own_characters(self):
         self.client.force_login(self.user)
         response = self.client.get(self.url)
-        self.assertEqual(response.json(), {"characters": ["Example Alt", "Example Pilot"]})
+        self.assertEqual(response.json(), {
+            "characters": ["Example Alt", "Example Pilot"], "parse_version": PARSE_VERSION,
+        })
 
     def test_needs_the_upload_permission(self):
         viewer = AuthUtils.create_user("viewer")

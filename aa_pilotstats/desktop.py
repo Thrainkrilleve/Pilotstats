@@ -7,7 +7,9 @@ The bridge mounts the router at ``/api/desktop/v1/modules/pilotstats/``:
     POST upload      multipart field ``log_file``; the same JSON result as the
                      folder scanner (created, updated, duplicate, no_new_lines,
                      not_owned, ...), 400 ``invalid``, or 429 ``throttled``
-    GET  characters  {"characters": [...]}: the user's own character names
+    GET  characters  {"characters": [...], "parse_version": N}: the user's own
+                     character names, and the parser version (a file uploaded
+                     under an older one is worth sending again)
 
 Each route needs a bearer access token with the ``desktop.pilotstats.upload``
 scope **and** the ``pilotstats.basic_access`` permission, the same permission
@@ -25,6 +27,7 @@ from aa_desktop_bridge.modules import DesktopModule
 from ninja import Router
 
 from . import __title__, __version__
+from .parsing import PARSE_VERSION
 from .views import own_character_names, upload_json
 
 SCOPE_UPLOAD = "desktop.pilotstats.upload"
@@ -49,7 +52,7 @@ def upload(request):
 @router.get("characters", auth=_auth)
 def characters(request, response: HttpResponse):
     _no_store(response)
-    return {"characters": own_character_names(request.user)}
+    return {"characters": own_character_names(request.user), "parse_version": PARSE_VERSION}
 
 
 def desktop_module() -> DesktopModule:

@@ -51,6 +51,10 @@
         "not_gamelog", "not_owned", "too_large", "other_account",
     ]);
     const OK = new Set(["created", "updated"]);
+    // Results for a file the server actually read. Those are sent again when
+    // the server's parser is newer than the one that read them, so old
+    // sessions pick up new breakdowns.
+    const READ = new Set(["created", "updated", "duplicate", "no_new_lines"]);
     const LABELS = {
         created: "uploaded",
         updated: "updated",
@@ -67,6 +71,7 @@
     };
 
     let ownedNames = null;
+    let parseVersion = 1;  // the server's, from the characters JSON
     let watchHandle = null;
     let timer = null;
     let scanning = false;
@@ -180,6 +185,7 @@
         }
         const data = await response.json();
         ownedNames = new Set(data.characters || []);
+        parseVersion = data.parse_version || 1;
         return ownedNames;
     }
 
@@ -259,7 +265,8 @@
             }
             const key = fileKey(file, options.folderKey);
             const seen = options.remember ? await dbGet("files", key) : undefined;
-            if (seen && seen.size === file.size && SETTLED.has(seen.result)) {
+            if (seen && seen.size === file.size && SETTLED.has(seen.result)
+                && !(READ.has(seen.result) && (seen.parse || 1) < parseVersion)) {
                 counts.skipped++;
                 continue;
             }
@@ -289,7 +296,9 @@
             }
             addRow(file.name, data.result, data.message, data.session_url);
             if (options.remember && SETTLED.has(data.result)) {
-                await dbPut("files", key, { size: file.size, result: data.result, at: Date.now() });
+                await dbPut("files", key, {
+                    size: file.size, result: data.result, parse: parseVersion, at: Date.now(),
+                });
             }
         }
         return counts;
