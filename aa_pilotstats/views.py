@@ -75,6 +75,7 @@ from .models import (
     TrackedFleet,
 )
 from .parsing import (
+    PARSE_VERSION,
     ParseStats,
     iter_events_from_lines,
     parse_header_timestamp,
@@ -362,8 +363,12 @@ def own_character_names(user) -> list:
 @login_required
 @permission_required("pilotstats.basic_access", raise_exception=True)
 def upload_characters(request):
-    """Names of the user's own characters, so the scanner only sends their logs."""
-    return JsonResponse({"characters": own_character_names(request.user)})
+    """The user's own character names (the scanner only sends their logs) and the parser version."""
+    return JsonResponse({
+        "characters": own_character_names(request.user),
+        # Files the scanner sent under an older parser are worth sending again.
+        "parse_version": PARSE_VERSION,
+    })
 
 
 def _process_upload(user, uploaded_file) -> UploadResult:
@@ -378,11 +383,13 @@ def _process_upload(user, uploaded_file) -> UploadResult:
 
     duplicate = (
         CombatLogUpload.objects.filter(file_hash=file_hash)
-        .only("pk", "uploaded_by_id", "timeline").first()
+        .only("pk", "uploaded_by_id", "timeline", "parse_version").first()
     )
     if duplicate is not None:
-        if duplicate.uploaded_by_id == user.id and not duplicate.timeline:
-            return _add_timeline(duplicate, raw)
+        if duplicate.uploaded_by_id == user.id and (
+            duplicate.parse_version < PARSE_VERSION or not duplicate.timeline
+        ):
+            return _reparse(duplicate.pk, raw)
         return UploadResult(
             "duplicate", messages.WARNING, _("This exact file has already been uploaded."),
         )
@@ -423,26 +430,9 @@ def _process_upload(user, uploaded_file) -> UploadResult:
 
     values = dict(
         uploaded_by=user,
-        session_started=_eve_time(summary["session_started"]),
-        session_ended=_eve_time(summary["session_ended"]),
         source_filename=uploaded_file.name,
         file_hash=file_hash,
-        damage_out=summary["damage_out"],
-        damage_in=summary["damage_in"],
-        shots_out=summary["shots_out"],
-        shots_in=summary["shots_in"],
-        reps_received_total=summary["reps_received_total"],
-        reps_given_total=summary["reps_given_total"],
-        quality_out=summary["quality_out"],
-        quality_in=summary["quality_in"],
-        top_targets=summary["top_targets"],
-        top_attackers=summary["top_attackers"],
-        reps_by_healer=summary["reps_by_healer"],
-        reps_by_recipient=summary["reps_by_recipient"],
-        feed=summary["feed"],
-        timeline=summary["timeline"],
-        combat_lines=stats.combat_lines,
-        matched_lines=stats.matched,
+        **_parsed_values(summary, stats),
     )
 
     try:
@@ -474,15 +464,51 @@ def _process_upload(user, uploaded_file) -> UploadResult:
         )
 
 
-def _add_timeline(session, raw: bytes) -> UploadResult:
-    """The same file again, for a session stored before charts existed: add its chart."""
+def _parsed_values(summary: dict, stats: ParseStats) -> dict:
+    """The CombatLogUpload fields that come from reading the log itself."""
+    return dict(
+        session_started=_eve_time(summary["session_started"]),
+        session_ended=_eve_time(summary["session_ended"]),
+        damage_out=summary["damage_out"],
+        damage_in=summary["damage_in"],
+        shots_out=summary["shots_out"],
+        shots_in=summary["shots_in"],
+        reps_received_total=summary["reps_received_total"],
+        reps_given_total=summary["reps_given_total"],
+        quality_out=summary["quality_out"],
+        quality_in=summary["quality_in"],
+        top_targets=summary["top_targets"],
+        top_attackers=summary["top_attackers"],
+        reps_by_healer=summary["reps_by_healer"],
+        reps_by_recipient=summary["reps_by_recipient"],
+        feed=summary["feed"],
+        timeline=summary["timeline"],
+        weapons_out=summary["weapons_out"],
+        combat_lines=stats.combat_lines,
+        matched_lines=stats.matched,
+        parse_version=PARSE_VERSION,
+    )
+
+
+def _reparse(pk: int, raw: bytes) -> UploadResult:
+    """
+    The same file again, for a session an older parser read (no chart, no
+    weapon breakdown, ...): read it again and replace what came from the log.
+    Payouts are matched again in case the session times moved.
+    """
     lines = raw.decode("utf-8", errors="replace").splitlines(keepends=True)
-    session.timeline = summarize(iter_events_from_lines(lines))["timeline"]
-    session.save(update_fields=["timeline"])
+    stats = ParseStats()
+    summary = summarize(iter_events_from_lines(lines, stats))
+    with transaction.atomic():
+        session = CombatLogUpload.objects.select_for_update().get(pk=pk)
+        for field, value in _parsed_values(summary, stats).items():
+            setattr(session, field, value)
+        session.save()
+        _match_payouts(session)
     return UploadResult(
         "updated", messages.SUCCESS,
-        _("This log was already uploaded; added the damage chart to its session."),
-        session=CombatLogUpload.objects.get(pk=session.pk),
+        _("This log was already uploaded; read it again with the newer parser to add what was missing."),
+        session=session,
         new_lines=0,
     )
 
@@ -629,6 +655,7 @@ def my_stats(request):
         "chart": chart,
         "has_sessions": any(week["sessions"] for week in weeks),
         "records": trends.records(request.user),
+        "weapons": trends.weapons(request.user),
         "wallet_connected": any(payouts.wallet_tracked(character) for character in characters),
         "week_count": trends.WEEKS,
     })

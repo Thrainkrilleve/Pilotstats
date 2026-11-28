@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+Upgrade steps for the next release: `python manage.py migrate` (adds `0007_combatlogupload_weapons`) and `python manage.py collectstatic`, then restart Auth.
+
+- **Weapon breakdown.** Each session now stores its outgoing fire per weapon (new `weapons_out` field): damage, hits, misses, best hit and hit quality.
+  - **Session page:** a new "Weapons" panel lists each weapon's damage, share of the session's damage, DPS, hit rate and best hit, with a hit-quality bar per weapon. Drones and smartbombs are listed under the name the log gives them. Past 12 weapons, the smallest are merged into one "Other" row.
+  - **My Stats:** a "Your weapons" table sums the last 12 weeks per weapon (damage, hit rate, sessions used).
+- **Re-reading older sessions.** Sessions now record which parser version read them (new `parse_version` field; everything stored before this is version 1). Uploading the same log file again re-reads a session stored by an older version, so it picks up the weapon breakdown (and the damage chart, for sessions older than that). This replaces the chart-only re-upload from v0.2.0, and still only works for your own sessions. A re-upload of a session that's already current is still a duplicate.
+  - **Folder scanning:** the characters JSON (`upload/characters.json` and the AA Desktop `characters` route) now includes `parse_version`. The Upload page's scanner re-sends a file the server read with an older parser, so "Resume scanning" refreshes recent sessions on its own. Older files need "Include logs older than 7 days" ticked, as before.
+
 ## v0.2.0
 
 To upgrade:

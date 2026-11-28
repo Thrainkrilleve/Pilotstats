@@ -26,6 +26,7 @@ from allianceauth.tests.auth_utils import AuthUtils
 
 from .. import views
 from ..models import CombatLogUpload
+from ..parsing import PARSE_VERSION
 from .test_views import GROWN_LOG, SAMPLE_LOG
 
 BRIDGE = apps.is_installed("aa_desktop_bridge")
@@ -182,7 +183,9 @@ class DesktopCharactersTests(DesktopTestCase):
         response = self.api.get(f"{BASE}/characters", HTTP_AUTHORIZATION=f"Bearer {self.token()}")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response["Cache-Control"], "no-store")
-        self.assertEqual(response.json(), {"characters": ["Example Alt", "Example Pilot"]})
+        self.assertEqual(response.json(), {
+            "characters": ["Example Alt", "Example Pilot"], "parse_version": PARSE_VERSION,
+        })
 
 
 class DesktopModuleTests(DesktopTestCase):

@@ -22,6 +22,8 @@ from django.utils.translation import gettext_lazy as _
 # Alliance Auth
 from allianceauth.eveonline.models import EveCharacter
 
+from .parsing import PARSE_VERSION
+
 
 # ---------------------------------------------------------------------------
 # Permissions meta-model
@@ -162,6 +164,23 @@ class CombatLogUpload(models.Model):
             "Empty for sessions uploaded before charts existed."
         ),
     )
+    weapons_out = models.JSONField(
+        _("weapons"),
+        default=list,
+        blank=True,
+        help_text=_(
+            "Outgoing fire per weapon: damage, hits, misses, best hit and hit quality "
+            "(parsing.weapon_rows). Empty for sessions read before the breakdown existed."
+        ),
+    )
+    parse_version = models.PositiveSmallIntegerField(
+        _("parse version"),
+        default=1,
+        help_text=_(
+            "parsing.PARSE_VERSION when this session was read. Uploading the same file "
+            "again re-reads an older session, so it picks up newer breakdowns."
+        ),
+    )
     activity = models.CharField(
         _("activity"),
         max_length=16,
@@ -228,6 +247,31 @@ class CombatLogUpload(models.Model):
         if self.payout_isk is None or self.duration_seconds < ISK_RATE_MIN_SECONDS:
             return None
         return self.payout_isk * 3600 / Decimal(str(self.duration_seconds))
+
+    @property
+    def needs_reread(self) -> bool:
+        """Read by an older parser: uploading the same file again adds what's missing."""
+        return self.parse_version < PARSE_VERSION
+
+    @property
+    def weapon_table(self) -> list:
+        """``weapons_out`` with the figures the session page shows per weapon."""
+        total = self.damage_out or 0
+        seconds = self.duration_seconds
+        rows = []
+        for weapon in self.weapons_out or []:
+            shots = weapon["hits"] + weapon["misses"]
+            rows.append({
+                **weapon,
+                "shots": shots,
+                "share": weapon["damage"] * 100 / total if total else 0,
+                "dps": weapon["damage"] / seconds if seconds else 0,
+                "hit_rate": weapon["hits"] * 100 / shots if shots else 0,
+                "quality_pct": [
+                    (quality, count, count * 100 / shots) for quality, count in weapon["quality"]
+                ] if shots else [],
+            })
+        return rows
 
     @property
     def duration_display(self) -> str:
