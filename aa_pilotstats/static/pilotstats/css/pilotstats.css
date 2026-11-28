@@ -417,12 +417,13 @@
 .pstats-swatch-3 { background: var(--pstats-series-3); }
 .pstats-swatch-4 { background: var(--pstats-series-4); }
 
-/* Bootstrap's .table sets every cell's color, so these need the extra
-   specificity (same as the leaderboard's detail rows). */
-.pilotstats-app .table.pstats-compare > tbody > tr > td.pstats-col-out { color: var(--pstats-out); }
-.pilotstats-app .table.pstats-compare > tbody > tr > td.pstats-col-in { color: var(--pstats-in); }
-.pilotstats-app .table.pstats-compare > tbody > tr > td.pstats-col-rep { color: var(--pstats-rep); }
-.pilotstats-app .table.pstats-compare > tbody > tr > td.pstats-col-isk { color: var(--pstats-isk); }
+/* Bootstrap's .table sets every cell's color, so the column colors need the
+   extra specificity in any Pilot Stats table (compare, fleet report, My
+   Uploads), the same as the leaderboard's detail rows. */
+.pilotstats-app .table > tbody > tr > td.pstats-col-out { color: var(--pstats-out); }
+.pilotstats-app .table > tbody > tr > td.pstats-col-in { color: var(--pstats-in); }
+.pilotstats-app .table > tbody > tr > td.pstats-col-rep { color: var(--pstats-rep); }
+.pilotstats-app .table > tbody > tr > td.pstats-col-isk { color: var(--pstats-isk); }
 .pilotstats-app .table.pstats-compare > tbody > tr > td.pstats-best { font-weight: 700; }
 .pilotstats-app .table.pstats-compare > tbody > tr > td { white-space: nowrap; }
 .pilotstats-app .table.pstats-compare > tbody > tr.pstats-compare-group > th { padding-top: 1rem; }

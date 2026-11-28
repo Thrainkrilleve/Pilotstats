@@ -897,10 +897,15 @@ def fleet_list(request):
 def fleet_detail(request, pk):
     fleet = get_object_or_404(TrackedFleet.objects.select_related("boss", "started_by"), pk=pk)
     cover = fleets.coverage(fleet)
+    report = fleets.battle_report(fleet, cover)
+    by_character = {pilot.character.pk: pilot for pilot in report.pilots}
+    for row in cover.rows:
+        row["report"] = by_character.get(row["character"].pk) if row["character"] else None
     ship_ids = {hull for row in cover.rows for hull in row["hulls"]}
     return render(request, "pilotstats/fleet_detail.html", {
         "fleet": fleet,
         "coverage": cover,
+        "report": report,
         "names": typenames.names(ship_ids),
         "can_stop": fleet.is_open and _can_stop_fleet(request.user, fleet),
     })

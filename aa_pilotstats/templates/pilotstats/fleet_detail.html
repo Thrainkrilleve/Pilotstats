@@ -1,5 +1,5 @@
 {% extends 'pilotstats/base.html' %}
-{% load i18n pilotstats %}
+{% load i18n static pilotstats %}
 
 {% block pilotstats_content %}
 <p class="text-body-secondary small mb-2"><a href="{% url 'pilotstats:fleets' %}">{% trans "Fleets" %}</a></p>
@@ -41,6 +41,101 @@
     </div>
 </div>
 
+{% if report.pilots %}
+<h2 class="h5 mb-1">{% trans "Battle report" %}</h2>
+<p class="text-body-secondary small">
+    {% blocktrans trimmed count counter=coverage.on_auth with logs=report.with_log %}
+    From {{ logs }} of {{ counter }} Auth pilot's combat logs, counting only while each pilot was in the fleet.
+    {% plural %}
+    From {{ logs }} of {{ counter }} Auth pilots' combat logs, counting only while each pilot was in the fleet.
+    {% endblocktrans %}
+    {% if coverage.not_on_auth %}{% blocktrans trimmed count counter=coverage.not_on_auth %}{{ counter }} pilot isn't on Auth.{% plural %}{{ counter }} pilots aren't on Auth.{% endblocktrans %}{% endif %}
+</p>
+<div class="pstats-stat-grid mb-3">
+    <div class="pstats-stat-card out bg-body-tertiary text-body">
+        <div class="pstats-stat-label text-body-secondary">{% trans "Damage dealt" %}</div>
+        <div class="pstats-stat-value">{{ report.totals.damage_out|floatformat:"0g" }}</div>
+        <div class="pstats-stat-foot text-body-secondary">{% if report.dps is not None %}{{ report.dps|floatformat:"0g" }} {% trans "DPS across the fleet" %}{% endif %}</div>
+    </div>
+    <div class="pstats-stat-card in bg-body-tertiary text-body">
+        <div class="pstats-stat-label text-body-secondary">{% trans "Damage received" %}</div>
+        <div class="pstats-stat-value">{{ report.totals.damage_in|floatformat:"0g" }}</div>
+    </div>
+    <div class="pstats-stat-card rep bg-body-tertiary text-body">
+        <div class="pstats-stat-label text-body-secondary">{% trans "Reps given" %}</div>
+        <div class="pstats-stat-value">{{ report.totals.remote_rep_out|floatformat:"0g" }}</div>
+    </div>
+    <div class="pstats-stat-card rep bg-body-tertiary text-body">
+        <div class="pstats-stat-label text-body-secondary">{% trans "Reps received" %}</div>
+        <div class="pstats-stat-value">{{ report.totals.remote_rep_in|floatformat:"0g" }}</div>
+    </div>
+</div>
+
+<div class="pstats-panel bg-body-tertiary text-body mb-3">
+    <div class="pstats-panel-title text-body-secondary">{% trans "Fleet damage and reps over time" %}</div>
+    {% if report.chart %}
+    <div class="pstats-chart-wrap"
+         data-label-out="{% trans 'Damage dealt' %}"
+         data-label-in="{% trans 'Damage received' %}"
+         data-label-rep-in="{% trans 'Reps received' %}"
+         data-label-rep-out="{% trans 'Reps given' %}"
+         data-label-axis="{% trans 'per second' %}"
+         data-unavailable="{% trans 'The chart library could not load (blocked or offline).' %}">
+        <canvas id="pstats-timeline-chart" role="img" aria-label="{% trans 'Fleet damage and reps per second' %}"></canvas>
+    </div>
+    <p class="text-body-secondary small mb-0 mt-1">
+        {% widthratio report.chart.bucket 60 1 as bucket_minutes %}
+        {% blocktrans trimmed with minutes=bucket_minutes %}
+        All uploaded logs added together, per second, averaged over {{ minutes }}-minute steps. Times are EVE time.
+        {% endblocktrans %}
+    </p>
+    {{ report.chart|json_script:"pstats-timeline-data" }}
+    {% else %}
+    <span class="text-body-secondary small">{% trans "No chart: none of the uploaded sessions has chart data." %}</span>
+    {% endif %}
+</div>
+
+<div class="card bg-body-tertiary text-body mb-3">
+    <div class="card-body">
+        <div class="pstats-table-scroll">
+        <table class="table align-middle mb-0">
+            <thead>
+                <tr>
+                    <th>{% trans "Pilot" %}</th>
+                    <th>{% trans "Hull" %}</th>
+                    <th class="text-end">{% trans "Damage dealt" %}</th>
+                    <th class="text-end">{% trans "Share" %}</th>
+                    <th class="text-end" title="{% trans 'Damage dealt per second of logged time in the fleet' %}">{% trans "DPS" %}</th>
+                    <th class="text-end">{% trans "Damage received" %}</th>
+                    <th class="text-end">{% trans "Reps given" %}</th>
+                    <th class="text-end" title="{% trans 'From each session as a whole: payouts cannot be split by time in fleet' %}">{% trans "Session ISK/h" %}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for pilot in report.pilots %}
+                <tr>
+                    <td>
+                        {{ pilot.character.character_name }}
+                        {% if pilot.whole_session %}<span class="badge bg-secondary-subtle text-secondary-emphasis" title="{% trans 'This log has no chart data, so the whole session counts, not just the time in fleet.' %}">{% trans "whole session" %}</span>{% endif %}
+                    </td>
+                    <td class="small">{% for hull in pilot.hulls %}{{ hull|type_name:names }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
+                    <td class="text-end pstats-num pstats-col-out">{{ pilot.totals.damage_out|floatformat:"0g" }}</td>
+                    <td class="text-end pstats-num">{{ pilot.share|floatformat:0 }}%</td>
+                    <td class="text-end pstats-num">{% if pilot.dps is not None %}{{ pilot.dps|floatformat:"0g" }}{% else %}—{% endif %}</td>
+                    <td class="text-end pstats-num pstats-col-in">{{ pilot.totals.damage_in|floatformat:"0g" }}</td>
+                    <td class="text-end pstats-num pstats-col-rep">{{ pilot.totals.remote_rep_out|floatformat:"0g" }}</td>
+                    <td class="text-end pstats-num pstats-col-isk">{% if pilot.isk_per_hour is not None %}{{ pilot.isk_per_hour|isk }}{% else %}<span class="text-body-secondary">—</span>{% endif %}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        </div>
+    </div>
+</div>
+
+<h2 class="h5 mb-2">{% trans "Roster" %}</h2>
+{% endif %}
+
 <div class="card bg-body-tertiary text-body">
     <div class="card-body">
         {% if coverage.rows %}
@@ -63,7 +158,9 @@
                     <td class="small">{% for hull in row.hulls %}{{ hull|type_name:names }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
                     <td class="small text-body-secondary">{{ row.first_seen|time:"H:i" }}–{{ row.last_seen|time:"H:i" }}</td>
                     <td class="small">
-                        {% if row.session %}<a href="{% url 'pilotstats:session' row.session.pk %}">{{ row.session.damage_out }} {% trans "damage" %}</a>
+                        {% if row.sessions %}
+                        {% for session in row.sessions %}<a href="{% url 'pilotstats:session' session.pk %}">{% blocktrans with n=forloop.counter %}log {{ n }}{% endblocktrans %}</a>{% if not forloop.last %}, {% endif %}{% endfor %}
+                        {% if row.report %}<span class="text-body-secondary">· {{ row.report.totals.damage_out|floatformat:"0g" }} {% trans "damage in fleet" %}</span>{% endif %}
                         {% elif row.character %}<span class="text-warning">{% trans "no log uploaded" %}</span>
                         {% else %}—{% endif %}
                     </td>
@@ -78,3 +175,11 @@
     </div>
 </div>
 {% endblock %}
+
+{% block extra_javascript %}
+{{ block.super }}
+{% if report.chart %}
+{% include "bundles/chart-js.html" %}
+<script src="{% static 'pilotstats/js/session_chart.js' %}" defer></script>
+{% endif %}
+{% endblock extra_javascript %}

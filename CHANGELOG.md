@@ -15,6 +15,14 @@ Upgrade steps for the next release: `python manage.py migrate` (adds `0007_comba
   - **Chart:** damage dealt per second for each session, lined up on minutes since that session started.
   - **Picking sessions:** tick them on My Uploads and press "Compare selected", or use "Compare with…" on any session page, which opens My Uploads with that session already picked (another pilot's session is carried along). Any member can compare any sessions, the same as opening them.
 
+- **Fleet battle report.** A tracked fleet's page now adds up its members' uploaded combat logs.
+  - **Only time in fleet counts.** Each pilot's sessions are clipped to the time the roster saw them in the fleet, with a minute either side, so a pilot who joined late isn't credited with what they did before. A session from before charts existed can't be clipped, so it counts whole and is marked "whole session".
+  - **Totals:** damage dealt (with DPS across the fleet), damage received, reps given and reps received, plus how many Auth pilots' logs they come from.
+  - **Per pilot:** damage, share, DPS while in fleet, damage received, reps given, and the session's ISK per hour. Payouts can't be split by time, so ISK isn't added up for the fleet.
+  - **Chart:** the fleet's damage and reps over time, all logs added together.
+- **Fleet roster:** a pilot who relogged during a fleet now has all their sessions linked, not just the first, with the damage they did while in fleet.
+- **Colors:** damage, reps and ISK columns now keep their colors inside tables (My Uploads' damage columns had lost them).
+
 ## v0.2.0
 
 To upgrade:
