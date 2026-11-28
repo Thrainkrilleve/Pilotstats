@@ -49,6 +49,15 @@
                 {% trans "Fleets" %}
             </a>
         </li>
+        {% if perms.pilotstats.view_status %}
+        <li class="nav-item">
+            <a href="{% url 'pilotstats:status' %}"
+               class="nav-link{% if url_name == 'status' %} active{% endif %}"
+               {% if url_name == 'status' %}aria-current="page"{% endif %}>
+                {% trans "Status" %}
+            </a>
+        </li>
+        {% endif %}
         {% endwith %}
     </ul>
     {% block pilotstats_content %}{% endblock %}

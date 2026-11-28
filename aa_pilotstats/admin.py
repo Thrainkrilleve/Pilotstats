@@ -18,6 +18,7 @@ from .models import (
     PayoutDaily,
     PilotSettings,
     R2Z2State,
+    TaskRun,
     TrackedEntity,
     TrackedFleet,
     TypeName,
@@ -126,6 +127,13 @@ class R2Z2StateAdmin(admin.ModelAdmin):
 
     def has_add_permission(self, request):
         return not R2Z2State.objects.exists()
+
+
+@admin.register(TaskRun)
+class TaskRunAdmin(ReadOnlyAdmin):
+    """When each scheduled task last ran; the Status page shows the same."""
+
+    list_display = ("name", "last_started", "last_success", "error_at", "last_error")
 
 
 class FleetMemberInline(admin.TabularInline):

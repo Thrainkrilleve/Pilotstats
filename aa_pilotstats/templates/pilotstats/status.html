@@ -1,0 +1,43 @@
+{% extends 'pilotstats/base.html' %}
+{% load i18n %}
+
+{% block pilotstats_content %}
+<h1 class="h3 mb-1">{% trans "Status" %}</h1>
+<p class="text-body-secondary small mb-3">
+    {% trans "Pilot Stats' scheduled tasks and data sources. The same checks run from the command line with" %}
+    <code>python manage.py pilotstats_status</code>.
+</p>
+
+<div class="card bg-body-tertiary text-body">
+    <div class="card-body">
+        <div class="pstats-table-scroll">
+        <table class="table align-middle mb-0 pstats-status">
+            <thead>
+                <tr>
+                    <th>{% trans "Check" %}</th>
+                    <th>{% trans "State" %}</th>
+                    <th>{% trans "Details" %}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for check in checks %}
+                <tr>
+                    <th scope="row" class="fw-normal">{% if check.task %}<code>{{ check.title }}</code>{% else %}{{ check.title }}{% endif %}</th>
+                    <td class="text-nowrap">
+                        {% if check.level == "ok" %}<span class="badge text-bg-success">{% trans "OK" %}</span>
+                        {% elif check.level == "warning" %}<span class="badge text-bg-warning">{% trans "Warning" %}</span>
+                        {% elif check.level == "error" %}<span class="badge text-bg-danger">{% trans "Error" %}</span>
+                        {% else %}<span class="badge text-bg-secondary">{% trans "Info" %}</span>{% endif %}
+                    </td>
+                    <td>
+                        {{ check.summary }}
+                        {% if check.detail %}<div class="text-body-secondary small">{{ check.detail }}</div>{% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
