@@ -33,3 +33,13 @@ def type_name(type_id, names):
 @register.filter
 def get_item(mapping, key):
     return (mapping or {}).get(key)
+
+
+@register.filter
+def duration(seconds):
+    """Seconds as "1h 05m" or "12m"; empty for None."""
+    if seconds is None:
+        return ""
+    minutes = int(round(float(seconds) / 60))
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}h {minutes:02d}m" if hours else f"{minutes}m"

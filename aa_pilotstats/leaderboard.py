@@ -277,16 +277,24 @@ def cached_leaderboard_rows(range_key="30d", sort_key="damage_out", *, activity=
     # Django
     from django.core.cache import cache
 
-    version = cache.get(CACHE_VERSION_KEY)
-    if version is None:
-        cache.add(CACHE_VERSION_KEY, uuid.uuid4().hex, timeout=None)
-        version = cache.get(CACHE_VERSION_KEY)
-    key = _cache_key(version, range_key, sort_key, activity)
+    key = _cache_key(cache_version(), range_key, sort_key, activity)
     rows = cache.get(key)
     if rows is None:
         rows = leaderboard_rows(range_key, sort_key, activity=activity)
         cache.set(key, rows, timeout=LEADERBOARD_CACHE_SECONDS)
     return rows
+
+
+def cache_version() -> str:
+    """The current cache version (made on first use). Fleet summaries use it too."""
+    # Django
+    from django.core.cache import cache
+
+    version = cache.get(CACHE_VERSION_KEY)
+    if version is None:
+        cache.add(CACHE_VERSION_KEY, uuid.uuid4().hex, timeout=None)
+        version = cache.get(CACHE_VERSION_KEY)
+    return version
 
 
 def invalidate_cache() -> None:

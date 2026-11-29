@@ -1,5 +1,5 @@
 {% extends 'pilotstats/base.html' %}
-{% load i18n %}
+{% load i18n pilotstats %}
 
 {% block pilotstats_content %}
 <h1 class="mb-2">{% trans "Fleets" %}</h1>
@@ -21,6 +21,89 @@
     <i class="fas fa-satellite-dish fa-fw"></i> {% trans "Track my fleet" %}
 </a>
 
+<div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+    <div class="btn-group btn-group-sm" role="group" aria-label="{% trans 'Range' %}">
+        {% for key, text in ranges %}
+        <a href="?range={{ key }}&group={{ group }}"
+           class="btn btn-outline-secondary {% if range_key == key %}active{% endif %}">{{ text }}</a>
+        {% endfor %}
+    </div>
+    <a class="btn btn-outline-secondary btn-sm ms-auto" href="?range={{ range_key }}&group={{ group }}&format=csv">
+        <i class="fas fa-file-csv fa-fw"></i> {% trans "CSV" %}
+    </a>
+</div>
+
+{% if totals.fleets %}
+<div class="pstats-stat-grid mb-3">
+    <div class="pstats-stat-card bg-body-tertiary text-body">
+        <div class="pstats-stat-label text-body-secondary">{% trans "Fleets" %}</div>
+        <div class="pstats-stat-value">{{ totals.fleets }}</div>
+        <div class="pstats-stat-foot text-body-secondary">{% blocktrans count counter=totals.with_log %}{{ counter }} pilot log counted{% plural %}{{ counter }} pilot logs counted{% endblocktrans %}</div>
+    </div>
+    <div class="pstats-stat-card bg-body-tertiary text-body out">
+        <div class="pstats-stat-label text-body-secondary">{% trans "Damage dealt" %}</div>
+        <div class="pstats-stat-value">{{ totals.damage_out|floatformat:"0g" }}</div>
+        <div class="pstats-stat-foot text-body-secondary">{% trans "received" %}: {{ totals.damage_in|floatformat:"0g" }}</div>
+    </div>
+    <div class="pstats-stat-card bg-body-tertiary text-body rep">
+        <div class="pstats-stat-label text-body-secondary">{% trans "Reps given" %}</div>
+        <div class="pstats-stat-value">{{ totals.remote_rep_out|floatformat:"0g" }}</div>
+        <div class="pstats-stat-foot text-body-secondary">{% trans "received" %}: {{ totals.remote_rep_in|floatformat:"0g" }}</div>
+    </div>
+</div>
+{% if capped %}
+<p class="text-body-secondary small">{% blocktrans with cap=cap %}Totals cover the newest {{ cap }} fleets in this range.{% endblocktrans %}</p>
+{% endif %}
+
+<div class="pstats-panel bg-body-tertiary text-body mb-3">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+        <div class="pstats-panel-title text-body-secondary mb-0">{% trans "In-fleet totals" %}</div>
+        <div class="btn-group btn-group-sm" role="group" aria-label="{% trans 'Group by' %}">
+            {% for key, text in group_choices %}
+            <a href="?range={{ range_key }}&group={{ key }}"
+               class="btn btn-outline-secondary {% if group == key %}active{% endif %}">{{ text }}</a>
+            {% endfor %}
+        </div>
+    </div>
+    {% if groups %}
+    <div class="pstats-table-scroll">
+    <table class="pstats-mini-table pstats-fleet-groups">
+        <thead>
+            <tr class="text-body-secondary">
+                <th>{% if group == "alliance" %}{% trans "Alliance" %}{% else %}{% trans "Corporation" %}{% endif %}</th>
+                <th class="text-end">{% trans "Fleets" %}</th>
+                <th class="text-end">{% trans "Pilots" %}</th>
+                <th class="text-end">{% trans "Damage dealt" %}</th>
+                <th class="text-end">{% trans "Share" %}</th>
+                <th class="text-end">{% trans "Reps given" %}</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in groups %}
+            <tr>
+                <td>{% if row.known %}{{ row.label }}{% else %}<span class="text-body-secondary" title="{% trans 'Pilots without a main character, and characters nobody on Auth owns' %}">{% if group == "alliance" %}{% trans "No alliance or unknown" %}{% else %}{% trans "Unknown" %}{% endif %}</span>{% endif %}</td>
+                <td class="pstats-amt">{{ row.fleets }}</td>
+                <td class="pstats-amt">{{ row.pilots }}</td>
+                <td class="pstats-amt pstats-dmg">{{ row.damage_out|floatformat:"0g" }}</td>
+                <td class="pstats-amt">{{ row.share|floatformat:0 }}%</td>
+                <td class="pstats-amt">{{ row.remote_rep_out|floatformat:"0g" }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    </div>
+    {% else %}
+    <span class="text-body-secondary small">{% trans "No uploaded combat logs overlap these fleets yet." %}</span>
+    {% endif %}
+    <p class="text-body-secondary small mb-0 mt-2">
+        {% blocktrans trimmed %}
+        From the pilots' uploaded combat logs, counted only while each pilot was in the fleet. Pilots count
+        under their main's corporation or alliance.
+        {% endblocktrans %}
+    </p>
+</div>
+{% endif %}
+
 <div class="card bg-body-tertiary text-body">
     <div class="card-body">
         {% if fleets %}
@@ -30,7 +113,12 @@
                 <tr>
                     <th>{% trans "Boss" %}</th>
                     <th>{% trans "Started" %}</th>
+                    <th class="text-end">{% trans "Duration" %}</th>
                     <th class="text-end">{% trans "Pilots seen" %}</th>
+                    <th class="text-end" title="{% trans 'Pilots on Auth who uploaded a combat log for the fleet' %}">{% trans "Logs" %}</th>
+                    <th class="text-end">{% trans "Damage dealt" %}</th>
+                    <th class="text-end">{% trans "Reps given" %}</th>
+                    <th class="text-end">{% trans "Fleet DPS" %}</th>
                     <th>{% trans "Status" %}</th>
                 </tr>
             </thead>
@@ -39,7 +127,12 @@
                 <tr>
                     <td><a href="{% url 'pilotstats:fleet' fleet.pk %}">{{ fleet.boss.character_name }}</a></td>
                     <td class="text-body-secondary small">{{ fleet.started_at }}</td>
+                    <td class="text-end">{{ fleet.summary.duration_seconds|duration }}</td>
                     <td class="text-end">{{ fleet.pilots }}</td>
+                    <td class="text-end">{{ fleet.summary.with_log }}/{{ fleet.summary.on_auth }}</td>
+                    <td class="text-end pstats-col-out">{% if fleet.summary.with_log %}{{ fleet.summary.totals.damage_out|floatformat:"0g" }}{% else %}—{% endif %}</td>
+                    <td class="text-end pstats-col-rep">{% if fleet.summary.with_log %}{{ fleet.summary.totals.remote_rep_out|floatformat:"0g" }}{% else %}—{% endif %}</td>
+                    <td class="text-end">{% if fleet.summary.dps is not None and fleet.summary.with_log %}{{ fleet.summary.dps|floatformat:0 }}{% else %}—{% endif %}</td>
                     <td class="small">
                         {% if fleet.is_open %}<span class="badge text-bg-success">{% trans "tracking" %}</span>{% else %}<span class="text-body-secondary">{% trans "ended" %}</span>{% endif %}
                     </td>
@@ -48,8 +141,21 @@
             </tbody>
         </table>
         </div>
+        {% if page_obj.has_other_pages %}
+        <nav class="mt-3" aria-label="{% trans 'Pages' %}">
+            <ul class="pagination pagination-sm mb-0">
+                {% if page_obj.has_previous %}
+                <li class="page-item"><a class="page-link" href="?range={{ range_key }}&group={{ group }}&page={{ page_obj.previous_page_number }}">{% trans "Newer" %}</a></li>
+                {% endif %}
+                <li class="page-item disabled"><span class="page-link">{% blocktrans with number=page_obj.number pages=page_obj.paginator.num_pages %}Page {{ number }} of {{ pages }}{% endblocktrans %}</span></li>
+                {% if page_obj.has_next %}
+                <li class="page-item"><a class="page-link" href="?range={{ range_key }}&group={{ group }}&page={{ page_obj.next_page_number }}">{% trans "Older" %}</a></li>
+                {% endif %}
+            </ul>
+        </nav>
+        {% endif %}
         {% else %}
-        <p class="text-body-secondary mb-0">{% trans "No fleets tracked yet." %}</p>
+        <p class="text-body-secondary mb-0">{% if range_key == "all" %}{% trans "No fleets tracked yet." %}{% else %}{% trans "No fleets tracked in this range." %}{% endif %}</p>
         {% endif %}
     </div>
 </div>

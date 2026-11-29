@@ -402,3 +402,122 @@ def _get(obj, name):
     if isinstance(obj, dict):
         return obj.get(name)
     return getattr(obj, name, None)
+
+
+# ---------------------------------------------------------------------------
+# Fleet history: one summary per fleet, and totals by corporation or alliance
+# ---------------------------------------------------------------------------
+
+HISTORY_GROUP_CAP = 200  # most fleets summed for the corporation / alliance table
+HISTORY_GROUPS = ("corporation", "alliance")
+
+
+def _summary_key(fleet_pk: int) -> str:
+    from .leaderboard import cache_version
+
+    return f"pilotstats:fleet-summary:{cache_version()}:{fleet_pk}"
+
+
+def _build_summary(fleet: TrackedFleet) -> dict:
+    from .leaderboard import character_buckets
+
+    cover = coverage(fleet)
+    report = battle_report(fleet, cover)
+    buckets = character_buckets([pilot.character.pk for pilot in report.pilots])
+    pilots = []
+    for pilot in report.pilots:
+        main = buckets.get(pilot.character.pk, (None, None, None, None))[2]
+        pilots.append({
+            "character_pk": pilot.character.pk,
+            "name": pilot.character.character_name,
+            "corporation_id": getattr(main, "corporation_id", None) or None,
+            "corporation_name": getattr(main, "corporation_name", "") or "",
+            "alliance_id": getattr(main, "alliance_id", None) or None,
+            "alliance_name": getattr(main, "alliance_name", "") or "",
+            **{kind: pilot.totals[kind] for kind in REPORT_SERIES},
+        })
+    end = _fleet_end(fleet)
+    return {
+        "id": fleet.pk,
+        "duration_seconds": max((end - fleet.started_at).total_seconds(), 0.0),
+        "pilots_seen": len(cover.rows),
+        "on_auth": cover.on_auth,
+        "with_log": cover.with_log,
+        "totals": dict(report.totals),
+        "dps": report.dps,
+        "pilots": pilots,
+    }
+
+
+def summary(fleet: TrackedFleet) -> dict:
+    """The fleet's battle report as plain numbers, for the fleet list.
+
+    ``{id, duration_seconds, pilots_seen, on_auth, with_log, totals, dps,
+    pilots}``; ``totals`` and each pilot carry the battle report's series
+    (damage_out, damage_in, remote_rep_in, remote_rep_out) and each pilot
+    their main's corporation and alliance. An ended fleet's summary is
+    cached like the leaderboard: uploads and changes to who owns which
+    character clear it, so a log uploaded after the fleet still shows.
+    An open fleet is always worked out fresh.
+    """
+    from .app_settings import LEADERBOARD_CACHE_SECONDS
+
+    if fleet.is_open or LEADERBOARD_CACHE_SECONDS <= 0:
+        return _build_summary(fleet)
+
+    # Django
+    from django.core.cache import cache
+
+    key = _summary_key(fleet.pk)
+    result = cache.get(key)
+    if result is None:
+        result = _build_summary(fleet)
+        cache.set(key, result, timeout=LEADERBOARD_CACHE_SECONDS)
+    return result
+
+
+def history_totals(summaries: list) -> dict:
+    """Totals over several fleet summaries: fleet count, series sums and pilot logs counted."""
+    totals = {"fleets": len(summaries), "with_log": 0, **dict.fromkeys(REPORT_SERIES, 0)}
+    for item in summaries:
+        totals["with_log"] += item["with_log"]
+        for kind in REPORT_SERIES:
+            totals[kind] += item["totals"][kind]
+    return totals
+
+
+def history_groups(summaries: list, by: str = "corporation") -> list:
+    """In-fleet damage and reps per corporation or alliance (of each pilot's main), most damage first.
+
+    ``[{key, label, known, fleets, pilots, damage_out, damage_in,
+    remote_rep_out, remote_rep_in, share}]``. Pilots with no main (or, by
+    alliance, a main in no alliance) go into one group with ``known`` False.
+    """
+    groups: dict = {}
+    total_damage = 0
+    for item in summaries:
+        for pilot in item["pilots"]:
+            key = pilot[f"{by}_id"]
+            group = groups.get(key)
+            if group is None:
+                group = groups[key] = {
+                    "key": key,
+                    "label": pilot[f"{by}_name"] if key else "",
+                    "known": key is not None,
+                    "_fleets": set(),
+                    "_pilots": set(),
+                    **dict.fromkeys(REPORT_SERIES, 0),
+                }
+            group["_fleets"].add(item["id"])
+            group["_pilots"].add(pilot["character_pk"])
+            for kind in REPORT_SERIES:
+                group[kind] += pilot[kind]
+            total_damage += pilot["damage_out"]
+    result = []
+    for group in groups.values():
+        group["fleets"] = len(group.pop("_fleets"))
+        group["pilots"] = len(group.pop("_pilots"))
+        group["share"] = group["damage_out"] * 100 / total_damage if total_damage else 0.0
+        result.append(group)
+    result.sort(key=lambda group: (not group["known"], -group["damage_out"], group["label"]))
+    return result

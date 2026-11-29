@@ -466,6 +466,15 @@ class DesktopFleetTests(DesktopApiTestCase):
         self.assertTrue(row["started_by_you"])
         self.assertNotIn("fleet_id", row)
         self.assertEqual(row["pilots"], 1)
+        self.assertEqual(row["summary"]["totals"]["damage_out"], 800)
+        self.assertEqual(row["summary"]["with_log"], 1)
+        self.assertNotIn("pilots", row["summary"])  # per-pilot rows stay on the fleet route
+        body = listing.json()
+        self.assertEqual((body["range"], body["group"], body["page"], body["pages"]), ("all", "corporation", 1, 1))
+        self.assertEqual(body["totals"]["damage_out"], 800)
+        self.assertEqual(body["groups"][0]["damage_out"], 800)
+        self.assertFalse(body["capped"])
+        self.assertEqual(self.get("fleets?range=7d&group=alliance").json()["group"], "alliance")
 
         detail = self.get(f"fleets/{fleet.pk}").json()
         self.assertEqual(detail["coverage"]["on_auth"], 1)

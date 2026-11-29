@@ -29,6 +29,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required, permission_required
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
+from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Sum
 from django.db.models.functions import Coalesce
@@ -58,6 +59,7 @@ from .app_settings import (
 from .forms import LogUploadForm, PrivacyForm
 from .leaderboard import (
     DETAIL_FIELDS,
+    RANGE_DAYS,
     SORT_FIELDS,
     SUM_FIELDS,
     cached_leaderboard_rows,
@@ -918,11 +920,83 @@ def connect_wallet(request, token):
 
 @login_required
 def fleet_list(request):
+    """Tracked fleets, newest first, with each one's battle report totals and totals by corp or alliance."""
+    context = fleet_history_context(
+        request.GET.get("range"), request.GET.get("group"), request.GET.get("page"),
+    )
+    if request.GET.get("format") == "csv":
+        return _fleet_history_csv(context)
+    return render(request, "pilotstats/fleets.html", context)
+
+
+FLEETS_PER_PAGE = 25
+
+
+def fleet_history_context(range_key=None, group=None, page=None, per_page=FLEETS_PER_PAGE) -> dict:
+    """The fleet list's context, shared with the AA Desktop ``fleets`` route.
+
+    ``range_key`` is 7d, 30d (the default) or all, by when the fleet started;
+    ``group`` is corporation (the default) or alliance. Totals and the group
+    table cover the newest ``HISTORY_GROUP_CAP`` fleets in the range.
+    """
+    range_key = range_key if range_key in RANGE_DAYS or range_key == "all" else "30d"
+    group = group if group in fleets.HISTORY_GROUPS else "corporation"
     tracked = (
         TrackedFleet.objects.select_related("boss", "started_by")
-        .annotate(pilots=Count("members__eve_character_id", distinct=True))[:50]
+        .annotate(pilots=Count("members__eve_character_id", distinct=True))
+        .order_by("-started_at", "-pk")
     )
-    return render(request, "pilotstats/fleets.html", {"fleets": tracked})
+    if range_key in RANGE_DAYS:
+        tracked = tracked.filter(started_at__gte=timezone.now() - timedelta(days=RANGE_DAYS[range_key]))
+    counted = list(tracked[: fleets.HISTORY_GROUP_CAP + 1])
+    capped = len(counted) > fleets.HISTORY_GROUP_CAP
+    counted = counted[: fleets.HISTORY_GROUP_CAP]
+    summaries = {fleet.pk: fleets.summary(fleet) for fleet in counted}
+    page_obj = Paginator(tracked, per_page).get_page(page)
+    for fleet in page_obj:
+        fleet.summary = summaries.get(fleet.pk) or fleets.summary(fleet)
+    return {
+        "fleets": page_obj,
+        "page_obj": page_obj,
+        "counted_fleets": counted,
+        "totals": fleets.history_totals(list(summaries.values())),
+        "groups": fleets.history_groups(list(summaries.values()), by=group),
+        "group": group,
+        "group_choices": [("corporation", _("By corporation")), ("alliance", _("By alliance"))],
+        "range_key": range_key,
+        "ranges": [("7d", _("Last 7 days")), ("30d", _("Last 30 days")), ("all", _("All time"))],
+        "capped": capped,
+        "cap": fleets.HISTORY_GROUP_CAP,
+    }
+
+
+def _fleet_history_csv(context):
+    """Every counted fleet in the range (newest first) with its battle report totals, as CSV."""
+    response = HttpResponse(content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = f'attachment; filename="pilotstats-fleets-{context["range_key"]}.csv"'
+    writer = csv.writer(response)
+    writer.writerow([
+        "Fleet", "Boss", "Started (UTC)", "Ended (UTC)", "Minutes", "Pilots seen", "Pilot logs",
+        "Damage dealt", "Damage received", "Reps given", "Reps received", "Fleet DPS",
+    ])
+    for fleet in context["counted_fleets"]:
+        item = fleets.summary(fleet)
+        totals = item["totals"]
+        writer.writerow([
+            fleet.pk,
+            _csv_text(fleet.boss.character_name if fleet.boss else ""),
+            fleet.started_at.astimezone(dt_timezone.utc).strftime("%Y-%m-%d %H:%M"),
+            fleet.ended_at.astimezone(dt_timezone.utc).strftime("%Y-%m-%d %H:%M") if fleet.ended_at else "",
+            round(item["duration_seconds"] / 60),
+            item["pilots_seen"],
+            item["with_log"],
+            totals["damage_out"],
+            totals["damage_in"],
+            totals["remote_rep_out"],
+            totals["remote_rep_in"],
+            f"{item['dps']:.1f}" if item["dps"] is not None else "",
+        ])
+    return response
 
 
 @login_required
