@@ -190,6 +190,13 @@ def drain_r2z2(max_files: int = R2Z2_MAX_PER_RUN, interval: float = R2Z2_REQUEST
         corps, alliances = zkill.tracked_ids()
         state = R2Z2State.get()
         session = _r2z2_session()
+        if not corps and not alliances:
+            # Nothing would be kept, so don't download the files. Stay at the
+            # newest one: once something is tracked, reading starts from now,
+            # the same as a first run.
+            state.last_sequence = _latest_sequence(session) - 1
+            state.save(update_fields=["last_sequence", "updated_at"])
+            return
         if state.last_sequence is None:
             state.last_sequence = _latest_sequence(session) - 1
             state.save(update_fields=["last_sequence", "updated_at"])

@@ -29,6 +29,7 @@ from ..models import (
     PayoutDaily,
     R2Z2State,
     TaskRun,
+    TrackedEntity,
 )
 from ..parsing import PARSE_VERSION
 
@@ -197,10 +198,22 @@ class StatusCheckTests(TestCase):
         self.assertEqual(check_named(status.checks(), "purge_old_data").summary, "Scheduled, but hasn't run yet")
 
     def test_a_stuck_zkill_feed_warns(self):
+        TrackedEntity.objects.create(kind=TrackedEntity.Kind.CORPORATION, entity_id=2345, name="Example Corp")
         R2Z2State.objects.create(last_sequence=100)
+        self.assertIn("Tracking 1 corporation(s) and 0 alliance(s)", check_named(status.checks(), "zKill feed").detail)
         self.assertEqual(check_named(status.checks(), "zKill feed").level, "ok")
         R2Z2State.objects.update(updated_at=timezone.now() - timedelta(hours=1))
         self.assertEqual(check_named(status.checks(), "zKill feed").level, "warning")
+
+    def test_zkill_feed_warns_when_nothing_is_tracked(self):
+        R2Z2State.objects.create(last_sequence=100)
+        check = check_named(status.checks(), "zKill feed")
+        self.assertEqual(check.level, "warning")
+        self.assertIn("no corporation or alliance is tracked", check.summary)
+        self.assertIn("Member", check.detail)
+        TrackedEntity.objects.create(kind=TrackedEntity.Kind.ALLIANCE, entity_id=3456, name="Example Alliance",
+                                     enabled=False)
+        self.assertEqual(check_named(status.checks(), "zKill feed").level, "warning")  # disabled rows don't count
 
     def test_failed_discord_posts_warn(self):
         DiscordSettings.objects.create(pk=1, enabled=True, webhook_url="https://discord.example.com/api/webhooks/1/x")

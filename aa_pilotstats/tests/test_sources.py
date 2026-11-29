@@ -340,6 +340,23 @@ class R2Z2Tests(TestCase):
         self.assertEqual(R2Z2State.get().last_sequence, 11)
         self.assertTrue(Killmail.objects.filter(killmail_id=5).exists())
 
+    def test_with_nothing_tracked_it_only_checks_the_sequence(self):
+        R2Z2State.objects.create(pk=1, last_sequence=9)
+        fake = FakeR2Z2(latest=500, files={10: _package(1, attacker_chars=[1000000501])})
+        with mock.patch.object(zkill, "ZKILL_AUTO_STATES", []):
+            self._run(fake)
+        self.assertEqual(fake.calls, ["sequence.json"])
+        self.assertEqual(R2Z2State.get().last_sequence, 499)  # reading starts at 500 once tracked
+        self.assertFalse(Killmail.objects.exists())
+
+    def test_once_tracked_it_reads_from_where_it_waited(self):
+        with mock.patch.object(zkill, "ZKILL_AUTO_STATES", []):
+            self._run(FakeR2Z2(latest=500, files={}))
+        fake = FakeR2Z2(latest=500, files={500: _package(1, attacker_chars=[1000000501])})
+        self._run(fake)
+        self.assertEqual(fake.calls[0], "500.json")
+        self.assertTrue(Killmail.objects.filter(killmail_id=1).exists())
+
     def test_lock_prevents_overlap(self):
         tasks.cache.add(tasks.R2Z2_LOCK, 1, timeout=60)
         fake = FakeR2Z2(latest=5, files={})

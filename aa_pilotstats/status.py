@@ -19,8 +19,8 @@ from django.db.models import Max
 from django.utils import timezone
 from django.utils.timesince import timesince
 
-from . import typenames
-from .app_settings import SESSION_RETENTION_DAYS
+from . import typenames, zkill
+from .app_settings import SESSION_RETENTION_DAYS, ZKILL_AUTO_STATES
 from .models import (
     CombatLogUpload,
     DiscordPost,
@@ -131,6 +131,14 @@ def _task_checks(now) -> list:
 
 
 def _zkill_check(now) -> Check:
+    corps, alliances = zkill.tracked_ids()
+    if not corps and not alliances:
+        states = ", ".join(ZKILL_AUTO_STATES) or "none"
+        return Check(
+            "zKill feed", "warning", "Not keeping killmails: no corporation or alliance is tracked",
+            f"Mains in these states are tracked automatically: {states}. Add a corporation or alliance "
+            "under “Tracked corporations and alliances” in the admin, or set PILOTSTATS_ZKILL_AUTO_STATES.",
+        )
     state = R2Z2State.objects.first()
     if state is None or state.last_sequence is None:
         return Check("zKill feed", "info", "Not started", "Starts with drain_r2z2's first run.")
@@ -139,6 +147,7 @@ def _zkill_check(now) -> Check:
     newest = Killmail.objects.aggregate(newest=Max("killmail_time"))["newest"]
     return Check(
         "zKill feed", level, f"At sequence {state.last_sequence}, moved {_ago(state.updated_at, now)}",
+        f"Tracking {len(corps)} corporation(s) and {len(alliances)} alliance(s). "
         f"{Killmail.objects.count()} killmails kept; newest {_ago(newest, now)}.",
     )
 
