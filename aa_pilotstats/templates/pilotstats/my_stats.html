@@ -130,6 +130,35 @@
     </div>
 </div>
 
+{% if has_sessions and weapon_trend.weapons %}
+<div class="pstats-panel bg-body-tertiary text-body mt-3">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+        <div class="pstats-panel-title text-body-secondary mb-0">{% trans "Weapon trend" %}</div>
+        <label class="d-flex align-items-center gap-2 small mb-0">
+            <span class="text-body-secondary">{% trans "Weapon" %}</span>
+            <select id="pstats-weapon-pick" class="form-select form-select-sm w-auto">
+                {% for weapon in weapon_trend.weapons %}
+                <option value="{{ forloop.counter0 }}">{{ weapon.weapon }}</option>
+                {% endfor %}
+            </select>
+        </label>
+    </div>
+    <div class="pstats-chart-wrap"
+         data-label-dps="{% trans 'DPS' %}"
+         data-label-hit="{% trans 'Hit rate' %}"
+         data-unavailable="{% trans 'The chart library could not load (blocked or offline).' %}">
+        <canvas id="pstats-weapon-chart" role="img" aria-label="{% trans 'Weekly DPS and hit rate for one weapon' %}"></canvas>
+    </div>
+    {{ weapon_trend|json_script:"pstats-weapon-data" }}
+    <p class="text-body-secondary small mb-0 mt-2">
+        {% blocktrans trimmed %}
+        DPS is the weapon's damage over the time of the sessions it fired in (sessions of 10 minutes or more).
+        Hit rate is shots that hit, of all shots fired. Gaps are weeks it wasn't fired.
+        {% endblocktrans %}
+    </p>
+</div>
+{% endif %}
+
 <div class="pstats-panel bg-body-tertiary text-body mt-3">
     <div class="pstats-panel-title text-body-secondary">{% trans "Your weapons" %}</div>
     {% if weapons.rows %}
@@ -172,5 +201,6 @@
 {% if has_sessions %}
 {% include "bundles/chart-js.html" %}
 <script src="{% static 'pilotstats/js/my_stats_chart.js' %}" defer></script>
+{% if weapon_trend.weapons %}<script src="{% static 'pilotstats/js/weapon_trend_chart.js' %}" defer></script>{% endif %}
 {% endif %}
 {% endblock extra_javascript %}
