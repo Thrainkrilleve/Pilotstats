@@ -36,7 +36,6 @@ from datetime import timezone as dt_timezone
 from decimal import Decimal
 
 # Django
-from django.db.models import Count
 from django.http import HttpResponse
 from django.urls import reverse
 from django.utils.functional import Promise
@@ -62,6 +61,7 @@ from .views import (
     _recent_killmails,
     _session_links,
     dashboard_summary,
+    fleet_history_context,
     my_stats_context,
     own_character_names,
     save_privacy,
@@ -621,14 +621,36 @@ def _fleet_detail(fleet, user) -> dict:
     return body
 
 
+DESKTOP_FLEETS_PER_PAGE = 50
+
+
 @router.get("fleets", auth=_read)
-def fleet_list(request, response: HttpResponse):
+def fleet_list(request, response: HttpResponse, range: str = "all", group: str = "corporation", page: int = 1):
+    """Tracked fleets, newest first, 50 a page, with battle report totals.
+
+    ``range`` (7d, 30d or all, by fleet start) and ``group`` (corporation or
+    alliance) work like the website's Fleets page. ``totals`` and ``groups``
+    cover the newest 200 fleets in the range (``capped`` says if there were more).
+    """
     _no_store(response)
-    tracked = (
-        TrackedFleet.objects.select_related("boss", "started_by")
-        .annotate(pilots=Count("members__eve_character_id", distinct=True))[:50]
-    )
-    return {"fleets": [_fleet_brief(fleet, request.user) for fleet in tracked]}
+    context = fleet_history_context(range, group, page, per_page=DESKTOP_FLEETS_PER_PAGE)
+    page_obj = context["page_obj"]
+    rows = []
+    for fleet in page_obj:
+        brief = _fleet_brief(fleet, request.user)
+        brief["summary"] = _plain({key: value for key, value in fleet.summary.items() if key != "pilots"})
+        rows.append(brief)
+    return {
+        "fleets": rows,
+        "range": context["range_key"],
+        "group": context["group"],
+        "totals": _plain(context["totals"]),
+        "groups": _plain(context["groups"]),
+        "capped": context["capped"],
+        "page": page_obj.number,
+        "pages": page_obj.paginator.num_pages,
+        "count": page_obj.paginator.count,
+    }
 
 
 @router.get("fleets/{fleet_id}", auth=_read)
