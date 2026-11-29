@@ -89,9 +89,9 @@ A note on naming: the installable/importable package is `aa_pilotstats` (distrib
        "task": "aa_pilotstats.tasks.poll_tracked_fleets",
        "schedule": crontab(minute="*"),  # fleet rosters, every minute (idle when none tracked)
    }
-   CELERYBEAT_SCHEDULE["pilotstats_purge_old_payouts"] = {
-       "task": "aa_pilotstats.tasks.purge_old_payouts",
-       "schedule": crontab(minute="23", hour="4"),
+   CELERYBEAT_SCHEDULE["pilotstats_purge_old_data"] = {
+       "task": "aa_pilotstats.tasks.purge_old_data",
+       "schedule": crontab(minute="23", hour="4"),  # old payout lines; old sessions if you set a retention
    }
    CELERYBEAT_SCHEDULE["pilotstats_post_discord_daily"] = {
        "task": "aa_pilotstats.tasks.post_discord_daily",
@@ -99,7 +99,7 @@ A note on naming: the installable/importable package is `aa_pilotstats` (distrib
    }
    ```
 
-   Skip a task to turn its source off. The Gamelog features don't need any of them.
+   Skip a task to turn its source off. The Gamelog features don't need any of them. An entry from before v0.3.0 that names `purge_old_payouts` still works; that's the old name of `purge_old_data`.
 
 ## Data sources
 
@@ -162,6 +162,29 @@ This needs the `aa-desktop-bridge` plugin on your Auth. It isn't published yet, 
 
 The app asks each pilot to approve the `desktop.pilotstats.upload` scope in the browser the first time they turn on automatic upload. Each request needs both that scope and `pilotstats.basic_access`, so removing the permission stops a pilot's uploads, and so does revoking the app's access in Auth. The routes are under `/api/desktop/v1/modules/pilotstats/` (`POST upload`, `GET characters`) and accept only bearer tokens, never a browser session.
 
+## Health checks
+
+The **Status** tab shows whether each scheduled task runs and each data source moves. It's for whoever runs the install: it needs the `pilotstats.view_status` permission (superusers have it). It shows:
+
+- **Each scheduled task:** whether it's in the beat schedule, when it last ran and last succeeded, and its last error. It's flagged when it fails or runs well behind its schedule.
+- **zKill feed:** where it is in the feed and when it last moved.
+- **Wallets:** how many characters are connected, and the newest payout line.
+- **Fleets:** fleets being tracked, and why recent ones ended.
+- **Discord:** the last post, and any failed in the last week.
+- **Type names:** hull and NPC names still to look up.
+- **Sessions:** how many are stored, and how many an older parser read.
+
+Error messages never include full URLs, so a webhook address can't leak.
+
+The same checks run in a terminal, for monitoring or for admins without the web page:
+
+```bash
+python manage.py pilotstats_status           # exit 1 if a check fails
+python manage.py pilotstats_status --strict  # also exit 2 on warnings
+```
+
+At startup, a system check (`pilotstats.W002`) warns when a Pilot Stats task is missing from `CELERYBEAT_SCHEDULE`. Leaving one out on purpose turns that source off. If you schedule the tasks in the admin's periodic tasks instead, add `pilotstats.W002` to `SILENCED_SYSTEM_CHECKS`.
+
 ## Settings
 
 Optional, in `local.py`:
@@ -173,6 +196,7 @@ Optional, in `local.py`:
 | `PILOTSTATS_LEADERBOARD_CACHE_SECONDS` | `300` | Seconds a computed leaderboard is kept in Auth's cache. New sessions, payouts and killmails clear it right away; this bounds how long other changes (a renamed character) take to show. `0` turns caching off. |
 | `PILOTSTATS_ESI_COMPATIBILITY_DATE` | `"2026-11-19"` | ESI compatibility date sent on every call. Bump it only after checking CCP's ESI changelog. |
 | `PILOTSTATS_PAYOUT_RETENTION_DAYS` | `35` | Days itemized payout lines are kept (daily totals are kept longer). |
+| `PILOTSTATS_SESSION_RETENTION_DAYS` | `0` | Delete combat-log sessions older than this many days, in the daily `purge_old_data` run. `0` keeps them forever. Daily payout and rat totals are kept either way. |
 | `PILOTSTATS_SESSION_LINK_MINUTES` | `15` | How far before and after a session kills and fleet hulls are matched to it. |
 | `PILOTSTATS_PAYOUT_TAIL_MINUTES` | `20` | How long after a session ends its last bounty tick can still arrive. Payouts, rats and ISK per hour count from the session start to this long after its end. |
 | `PILOTSTATS_ESS_MAX_DELAY_HOURS` | `4` | ISK per hour adds each bounty tick's ESS share: every ESS escrow transfer is split over the bounty ticks since the previous one, in proportion to their size. Ticks older than this before a transfer get none of it (the bank was robbed, or there was no ESS). |

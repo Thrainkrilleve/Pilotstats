@@ -4,10 +4,12 @@ Celery tasks. Schedule them in local.py (see the README):
     pull_all_wallet_journals   hourly    ESI wallet journal → payouts, rat counts
     drain_r2z2                 1 min     zKill R2Z2 → killmails
     poll_tracked_fleets        1 min     ESI fleet roster for tracked fleets
-    purge_old_payouts          daily     drop itemized payouts past retention
+    purge_old_data             daily     drop itemized payouts (and, if set, old sessions) past retention
     post_discord_daily         5 min     daily top 10 to Discord, once at the set time
 
-Every task is safe to run late, twice, or not at all for a while.
+Every task is safe to run late, twice, or not at all for a while. Each one
+records its runs (taskruns.record_run) for the Status page. purge_old_payouts
+is purge_old_data's old name, kept so existing beat entries keep working.
 """
 
 # Standard Library
@@ -21,6 +23,7 @@ from celery import shared_task
 
 # Django
 from django.core.cache import cache
+from django.db.models import Q
 from django.utils import timezone
 
 # Alliance Auth
@@ -42,9 +45,12 @@ from .app_settings import (
     R2Z2_MAX_PER_RUN,
     R2Z2_REQUEST_INTERVAL,
     R2Z2_URL,
+    SESSION_RETENTION_DAYS,
     USER_AGENT,
     WALLET_SCOPE,
 )
+from .leaderboard import invalidate_cache
+from .taskruns import note_error, record_run
 from .models import (
     CombatLogUpload,
     DiscordPost,
@@ -84,6 +90,7 @@ def wallet_character_ids() -> list:
 
 
 @shared_task
+@record_run
 def pull_all_wallet_journals():
     for index, character_id in enumerate(wallet_character_ids()):
         pull_wallet_journal.apply_async(
@@ -132,9 +139,28 @@ def pull_wallet_journal(self, character_id: int):
 
 
 @shared_task
+@record_run
+def purge_old_data():
+    """Daily: itemized payouts past their retention, and old sessions when a retention is set.
+
+    Daily payout and rat totals are never purged.
+    """
+    now = timezone.now()
+    Payout.objects.filter(occurred_at__lt=now - timedelta(days=PAYOUT_RETENTION_DAYS)).delete()
+    if SESSION_RETENTION_DAYS > 0:
+        cutoff = now - timedelta(days=SESSION_RETENTION_DAYS)
+        deleted, _ = CombatLogUpload.objects.filter(
+            Q(session_started__lt=cutoff) | Q(session_started__isnull=True, uploaded_at__lt=cutoff)
+        ).delete()
+        if deleted:
+            logger.info("Deleted %s combat-log rows older than %s days", deleted, SESSION_RETENTION_DAYS)
+            invalidate_cache()
+
+
+@shared_task
 def purge_old_payouts():
-    cutoff = timezone.now() - timedelta(days=PAYOUT_RETENTION_DAYS)
-    Payout.objects.filter(occurred_at__lt=cutoff).delete()
+    """purge_old_data's old name, so a beat entry from before v0.3.0 keeps working."""
+    purge_old_data()
 
 
 # ---- zKill R2Z2 ------------------------------------------------------------------
@@ -154,6 +180,7 @@ def _latest_sequence(session) -> int:
 
 
 @shared_task
+@record_run
 def drain_r2z2(max_files: int = R2Z2_MAX_PER_RUN, interval: float = R2Z2_REQUEST_INTERVAL):
     """Read new R2Z2 sequence files until caught up (404) or *max_files*, keeping tracked mails."""
     if not cache.add(R2Z2_LOCK, 1, timeout=600):
@@ -183,6 +210,7 @@ def drain_r2z2(max_files: int = R2Z2_MAX_PER_RUN, interval: float = R2Z2_REQUEST
                 continue
             if response.status_code == 429:
                 logger.warning("R2Z2 rate limited us; stopping this run")
+                note_error("drain_r2z2", "R2Z2 answered 429 (rate limited); stopped this run")
                 break
             response.raise_for_status()
             package = response.json()
@@ -202,8 +230,9 @@ def drain_r2z2(max_files: int = R2Z2_MAX_PER_RUN, interval: float = R2Z2_REQUEST
         ship_types.discard(None)
         if ship_types:
             resolve_type_names.delay(sorted(ship_types))
-    except requests.RequestException:
+    except requests.RequestException as exc:
         logger.warning("R2Z2 request failed; will resume from the saved sequence", exc_info=True)
+        note_error("drain_r2z2", exc)
     finally:
         cache.delete(R2Z2_LOCK)
 
@@ -212,6 +241,7 @@ def drain_r2z2(max_files: int = R2Z2_MAX_PER_RUN, interval: float = R2Z2_REQUEST
 
 
 @shared_task
+@record_run
 def poll_tracked_fleets():
     if not cache.add(FLEET_LOCK, 1, timeout=300):
         return
@@ -220,8 +250,9 @@ def poll_tracked_fleets():
         for fleet in TrackedFleet.objects.filter(ended_at__isnull=True).select_related("boss"):
             try:
                 fleets.poll_fleet(fleet)
-            except (ESIBucketLimitException, ESIErrorLimitException, HTTPServerError):
+            except (ESIBucketLimitException, ESIErrorLimitException, HTTPServerError) as exc:
                 logger.warning("ESI busy while polling fleet %s; next run retries", fleet.fleet_id)
+                note_error("poll_tracked_fleets", exc)
                 continue
             ship_types.update(fleet.members.values_list("ship_type_id", flat=True))
         if ship_types:
@@ -259,6 +290,7 @@ def resolve_known_type_names():
 
 
 @shared_task
+@record_run
 def post_discord_daily():
     """Runs every few minutes; posts the daily top 10 once, at the configured local time."""
     discord.post_daily()

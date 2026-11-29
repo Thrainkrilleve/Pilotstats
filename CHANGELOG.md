@@ -1,8 +1,17 @@
 # Changelog
 
-## Unreleased
+## v0.3.0
 
-Upgrade steps for the next release: `python manage.py migrate` (adds `0007_combatlogupload_weapons`) and `python manage.py collectstatic`, then restart Auth.
+To upgrade:
+
+1. `pip install -U aa-pilotstats`
+2. `python manage.py migrate` (adds `0007_combatlogupload_weapons` and `0008_status`)
+3. `python manage.py collectstatic`
+4. Restart Auth (gunicorn and the Celery workers).
+5. Optional: give whoever runs the install the new `pilotstats.view_status` permission for the Status tab (superusers already have it).
+6. Tell pilots that their older sessions get the weapon breakdown when their log files are uploaded again. With folder scanning, "Resume scanning" does it for logs from the last 7 days; tick "Include logs older than 7 days" for older ones. Sessions whose files are gone keep everything else, just without weapons.
+
+No settings or beat entries need changing. The daily task is now `purge_old_data`, but an existing `purge_old_payouts` entry keeps working. The new optional setting is `PILOTSTATS_SESSION_RETENTION_DAYS` (default `0`, keep everything; see the README).
 
 - **Weapon breakdown.** Each session now stores its outgoing fire per weapon (new `weapons_out` field): damage, hits, misses, best hit and hit quality.
   - **Session page:** a new "Weapons" panel lists each weapon's damage, share of the session's damage, DPS, hit rate and best hit, with a hit-quality bar per weapon. Drones and smartbombs are listed under the name the log gives them. Past 12 weapons, the smallest are merged into one "Other" row.
@@ -22,6 +31,13 @@ Upgrade steps for the next release: `python manage.py migrate` (adds `0007_comba
   - **Chart:** the fleet's damage and reps over time, all logs added together.
 - **Fleet roster:** a pilot who relogged during a fleet now has all their sessions linked, not just the first, with the damage they did while in fleet.
 - **Colors:** damage, reps and ISK columns now keep their colors inside tables (My Uploads' damage columns had lost them).
+
+- **Status page** (new tab, for the new `pilotstats.view_status` permission; superusers have it). It shows, for each scheduled task, whether it's scheduled, when it last ran and succeeded, and its last error. It also covers the zKill feed's position, connected wallets, tracked fleets, Discord posts, unresolved type names, and sessions read by an older parser. Error text keeps only the scheme and host of any URL.
+  - **`manage.py pilotstats_status`** runs the same checks in a terminal. It exits 1 when one fails, and 2 on warnings with `--strict`.
+  - **Task runs** are recorded in a new `TaskRun` table (read-only in admin). `drain_r2z2` and `poll_tracked_fleets` also record failures they recover from, such as a refused zKill request or a busy ESI.
+  - **System check `pilotstats.W002`** warns at startup when a Pilot Stats task is missing from `CELERYBEAT_SCHEDULE`.
+- **Optional session retention.** `PILOTSTATS_SESSION_RETENTION_DAYS` (default `0`, keep forever) deletes older combat-log sessions in the daily purge. Daily payout and rat totals are kept.
+  - The daily task is now `purge_old_data`. The old name, `purge_old_payouts`, still works, so existing beat entries don't need changing.
 
 ## v0.2.0
 
