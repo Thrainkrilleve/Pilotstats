@@ -154,6 +154,7 @@ if find_spec("aa_desktop_bridge") is not None:
         "SCOPES": {
             "openid": "OpenID Connect",
             "desktop.core": "AA Desktop",
+            "desktop.pilotstats.read": "Read Pilot Stats the same way you can on the website.",
             "desktop.pilotstats.upload": "Upload combat logs from AA Desktop",
         },
     }

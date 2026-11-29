@@ -656,14 +656,13 @@ def _session_links(session) -> dict:
 # ---------------------------------------------------------------------------
 
 
-@login_required
-def my_stats(request):
-    """The logged-in pilot's own weekly trends and personal records."""
-    weeks = trends.weekly(request.user)
+def my_stats_context(user) -> dict:
+    """The My Stats page context. Weeks in the template are newest first."""
+    weeks = trends.weekly(user)
     this_week, last_week = weeks[-1], weeks[-2]
     characters = [
         ownership.character
-        for ownership in CharacterOwnership.objects.filter(user=request.user).select_related("character")
+        for ownership in CharacterOwnership.objects.filter(user=user).select_related("character")
     ]
     chart = {
         "labels": [week["week"].strftime("%b %d") for week in weeks],
@@ -673,17 +672,24 @@ def my_stats(request):
             for week in weeks
         ],
     }
-    return render(request, "pilotstats/my_stats.html", {
+    return {
         "weeks": list(reversed(weeks)),
+        "weeks_oldest_first": weeks,
         "this_week": this_week,
         "last_week": last_week,
         "chart": chart,
         "has_sessions": any(week["sessions"] for week in weeks),
-        "records": trends.records(request.user),
-        "weapons": trends.weapons(request.user),
+        "records": trends.records(user),
+        "weapons": trends.weapons(user),
         "wallet_connected": any(payouts.wallet_tracked(character) for character in characters),
         "week_count": trends.WEEKS,
-    })
+    }
+
+
+@login_required
+def my_stats(request):
+    """The logged-in pilot's own weekly trends and personal records."""
+    return render(request, "pilotstats/my_stats.html", my_stats_context(request.user))
 
 
 # ---------------------------------------------------------------------------
@@ -754,15 +760,40 @@ def _privacy_initial(user) -> dict:
     }
 
 
-def _wallet_characters(user) -> list:
-    """The user's characters, each with whether a wallet token is on file."""
+def _characters_with_scope(user, scope) -> list:
+    """The user's characters, each with whether a token for ``scope`` is on file."""
     granted = set(
-        Token.objects.filter(user=user, scopes__name=WALLET_SCOPE).values_list("character_id", flat=True)
+        Token.objects.filter(user=user, scopes__name=scope).values_list("character_id", flat=True)
     )
     return [
-        {"name": c.character_name, "connected": c.character_id in granted}
+        {
+            "character_id": c.character_id,
+            "name": c.character_name,
+            "connected": c.character_id in granted,
+        }
         for c in sorted(_owned_characters(user).values(), key=lambda c: c.character_name)
     ]
+
+
+def _wallet_characters(user) -> list:
+    """The user's characters, each with whether a wallet token is on file."""
+    return _characters_with_scope(user, WALLET_SCOPE)
+
+
+def save_privacy(user, hide_from_live_feed: bool, wallet_opt_out: bool) -> bool:
+    """Store the events-page checkboxes. Returns whether stored wallet data was deleted.
+
+    Turning "Don't read my wallet" on deletes payouts and rat counts. Turning
+    it off does not. The website form and the desktop API both come through here.
+    """
+    settings_obj, _created = PilotSettings.objects.get_or_create(user=user)
+    turning_wallet_off = wallet_opt_out and not settings_obj.wallet_opt_out
+    settings_obj.hide_from_live_feed = hide_from_live_feed
+    settings_obj.wallet_opt_out = wallet_opt_out
+    settings_obj.save(update_fields=["hide_from_live_feed", "wallet_opt_out"])
+    if turning_wallet_off:
+        payouts.delete_wallet_data(user)
+    return turning_wallet_off
 
 
 def _recent_killmails(limit=EVENTS_KILL_LIMIT) -> list:
@@ -833,13 +864,12 @@ def events(request):
     if request.method == "POST":
         form = PrivacyForm(request.POST)
         if form.is_valid():
-            settings_obj, _created = PilotSettings.objects.get_or_create(user=request.user)
-            turning_wallet_off = form.cleaned_data["wallet_opt_out"] and not settings_obj.wallet_opt_out
-            settings_obj.hide_from_live_feed = form.cleaned_data["hide_from_live_feed"]
-            settings_obj.wallet_opt_out = form.cleaned_data["wallet_opt_out"]
-            settings_obj.save(update_fields=["hide_from_live_feed", "wallet_opt_out"])
-            if turning_wallet_off:
-                payouts.delete_wallet_data(request.user)
+            deleted = save_privacy(
+                request.user,
+                form.cleaned_data["hide_from_live_feed"],
+                form.cleaned_data["wallet_opt_out"],
+            )
+            if deleted:
                 messages.success(request, _("Saved. Your stored payouts and rat counts were deleted."))
             else:
                 messages.success(request, _("Privacy settings saved."))
@@ -961,21 +991,13 @@ def status_page(request):
     })
 
 
-def pilotstats_dashboard(request) -> str:
-    """
-    Render the dashboard hook snippet.
+def dashboard_summary(user) -> dict:
+    """Numbers for the dashboard widget. Any logged-in member; upload stays gated.
 
-    Returns an HTML string (not a full response) so Alliance Auth can embed
-    it on the dashboard alongside other app widgets. Any logged-in member
-    gets the widget; uploading stays behind basic_access.
+    Filter on the character row, not EveCharacter.character_id. On Auth 5
+    the EVE id is no longer the primary key, so comparing it to the FK
+    column misses every upload.
     """
-    if not request.user.is_authenticated:
-        return ""
-
-    user = request.user
-    # Filter on the character row, not EveCharacter.character_id. On Auth 5
-    # the EVE id is no longer the primary key, so comparing it to the FK
-    # column misses every upload.
     owned = list(_owned_characters(user).values())
     totals = within_days(CombatLogUpload.objects.filter(character__in=owned), 7).aggregate(
         damage_out=Sum("damage_out"),
@@ -1000,7 +1022,7 @@ def pilotstats_dashboard(request) -> str:
     rows = cached_leaderboard_rows("7d", "damage_out")
     rank = rank_of(rows, user)
     my_row = rows[rank - 1] if rank else {}
-    return render_to_string("pilotstats/dashboard_widget.html", {
+    return {
         "damage_out": totals["damage_out"] or 0,
         "reps_given": totals["reps_given"] or 0,
         "upload_count": totals["upload_count"],
@@ -1011,4 +1033,19 @@ def pilotstats_dashboard(request) -> str:
         "last_session": last,
         "rank": rank,
         "can_upload": user.has_perm("pilotstats.basic_access"),
-    }, request=request)
+    }
+
+
+def pilotstats_dashboard(request) -> str:
+    """
+    Render the dashboard hook snippet.
+
+    Returns an HTML string (not a full response) so Alliance Auth can embed
+    it on the dashboard alongside other app widgets. Any logged-in member
+    gets the widget; uploading stays behind basic_access.
+    """
+    if not request.user.is_authenticated:
+        return ""
+    return render_to_string(
+        "pilotstats/dashboard_widget.html", dashboard_summary(request.user), request=request,
+    )
