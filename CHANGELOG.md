@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **AA Desktop JSON API.** With `aa-desktop-bridge` installed, Pilot Stats adds read and write routes under `/api/desktop/v1/modules/pilotstats/` so the desktop app can render the same screens as the website. Bearer tokens only.
+  - **Read** (`desktop.pilotstats.read`): leaderboard (7d/30d/all, activity, corporation or alliance), dashboard summary, My Stats (12 weeks), one session (tiles, timeline, weapons, feed, linked payouts and killmails), compare (2–4 sessions), events (feed, killmails, privacy, wallet and fleet ESI status), fleet list and battle report.
+  - **Own data:** My Stats, My Uploads, privacy and wallet opt-out are only the token user's. The events feed still hides pilots who opted out. A delete only removes the caller's own upload.
+  - **Writes:** `DELETE uploads/{id}`, `PUT settings/privacy`, `PUT settings/wallet-opt-out`. Turning the wallet opt-out on deletes stored payouts, the same as the events page. Upload and delete still need `desktop.pilotstats.upload` and `pilotstats.basic_access`. My Uploads needs the read scope and `pilotstats.basic_access`.
+  - **ESI:** wallet connect and fleet tracking stay browser consent hops. The JSON returns the path and whether a token is already on file.
+  - The bridge's current rule requires `pilotstats.basic_access` on every route, so reads need it too until a bridge that allows a lower per-route permission is installed. The routes then match the website: any signed-in member can read, and upload, delete and My Uploads stay gated.
+
 ## v0.3.0
 
 To upgrade:

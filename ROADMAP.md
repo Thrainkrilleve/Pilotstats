@@ -4,7 +4,7 @@ What's planned for Pilot Stats, roughly in order. Released work is in the [chang
 
 ## Next
 
-1. **AA Desktop release.** Pilot Stats' half is done, and the app's first milestone (tray, Pilot Stats panel, installer and updates) is built. What's left is on the AA Desktop side: its redesign, publishing `aa-desktop-bridge`, and the first release. The app can start using the characters route's `parse_version` to re-send logs an older parser read, the way the folder scanner does. The in-browser folder scanner on the Upload page stays for everyone else.
+1. **AA Desktop release.** Pilot Stats now exposes the JSON the desktop app needs to render the leaderboard, dashboard, My Stats, sessions, compare, events and fleets itself (`desktop.pilotstats.read`), alongside the existing upload routes. What's left is on the AA Desktop side: its redesign, publishing `aa-desktop-bridge`, and the first release. The app can start using the characters route's `parse_version` to re-send logs an older parser read, the way the folder scanner does. The in-browser folder scanner on the Upload page stays for everyone else.
 
 ## Released
 

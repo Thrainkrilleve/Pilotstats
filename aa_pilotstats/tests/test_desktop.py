@@ -197,7 +197,7 @@ class DesktopModuleTests(DesktopTestCase):
         self.assertEqual([module.id for module in registry.mounted], ["pilotstats"])
         self.assertEqual(registry.skipped, [])
         module = registry.mounted[0]
-        self.assertEqual(set(module.scopes), {SCOPE})
+        self.assertEqual(set(module.scopes), {SCOPE, "desktop.pilotstats.read"})
         self.assertEqual(module.required_permissions, ("pilotstats.basic_access",))
 
     def test_modules_lists_pilotstats_for_a_user_with_access(self):
@@ -206,9 +206,13 @@ class DesktopModuleTests(DesktopTestCase):
         )
         modules = response.json()["modules"]
         self.assertEqual([module["id"] for module in modules], ["pilotstats"])
-        self.assertEqual(modules[0]["scopes"][0]["name"], SCOPE)
-        self.assertTrue(modules[0]["scopes"][0]["granted"])
+        granted = {scope["name"]: scope["granted"] for scope in modules[0]["scopes"]}
+        self.assertEqual(set(granted), {SCOPE, "desktop.pilotstats.read"})
+        self.assertTrue(granted[SCOPE])
+        self.assertFalse(granted["desktop.pilotstats.read"])
 
-    def test_discovery_lists_the_upload_scope(self):
+    def test_discovery_lists_the_upload_and_read_scopes(self):
         body = self.api.get("/api/desktop/v1/discovery").json()
-        self.assertIn(SCOPE, {scope["name"] for scope in body["scopes"]})
+        names = {scope["name"] for scope in body["scopes"]}
+        self.assertIn(SCOPE, names)
+        self.assertIn("desktop.pilotstats.read", names)
