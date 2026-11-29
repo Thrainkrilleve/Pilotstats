@@ -1,13 +1,31 @@
 # Changelog
 
-## Unreleased
+## v0.3.1
 
+To upgrade:
+
+1. `pip install -U aa-pilotstats`
+2. `python manage.py collectstatic`
+3. Restart Auth (gunicorn and the Celery workers).
+4. Only if you run AA Desktop (`aa-desktop-bridge` installed): add the new `desktop.pilotstats.read` scope to `OAUTH2_PROVIDER["SCOPES"]` in `local.py` next to `desktop.pilotstats.upload`, as shown in the README, then restart again. `python manage.py desktop_modules` should list both scopes.
+
+No migrations, settings or beat entries change.
+
+- **Weapon trend on My Stats.** A new panel charts one weapon at a time, chosen from a list: its DPS and hit rate for each of the last 12 weeks. DPS is the weapon's damage over the time of the sessions it fired in (sessions of 10 minutes or more, like weekly DPS). The "Other" row isn't charted, since it mixes weapons. Only sessions with the v0.3.0 weapon breakdown count.
+- **Fleet history.** The Fleets page now covers a date range (last 7 days, last 30 days by default, or all time, by when the fleet started):
+  - totals for the range: fleets, damage dealt and received, reps given and received, and pilot logs counted
+  - in-fleet totals by corporation or alliance: fleets, pilots, damage, share and reps, counted only while each pilot was in the fleet, under their main's corporation or alliance (as on the leaderboard)
+  - per fleet: duration, logs (pilots with a log of the pilots on Auth), damage dealt, reps given and fleet DPS; 25 fleets a page, with CSV export
+  - totals cover the newest 200 fleets in the range, with a note when there are more
+  - each ended fleet's numbers are cached like the leaderboard (`PILOTSTATS_LEADERBOARD_CACHE_SECONDS`) and refresh when a log is uploaded, even after the fleet
+- **zKill: a warning when nothing is tracked.** With no corporation or alliance tracked (for example, every main is in a state outside `PILOTSTATS_ZKILL_AUTO_STATES` and none was added in the admin), no killmails are kept. The Status page now says so and how to fix it, instead of "OK"; otherwise it says how many corporations and alliances are tracked. `drain_r2z2` no longer downloads the feed for nothing: it checks where the feed is (one request a minute) and starts reading from there once something is tracked.
 - **AA Desktop JSON API.** With `aa-desktop-bridge` installed, Pilot Stats adds read and write routes under `/api/desktop/v1/modules/pilotstats/` so the desktop app can render the same screens as the website. Bearer tokens only.
   - **Read** (`desktop.pilotstats.read`): leaderboard (7d/30d/all, activity, corporation or alliance), dashboard summary, My Stats (12 weeks), one session (tiles, timeline, weapons, feed, linked payouts and killmails), compare (2–4 sessions), events (feed, killmails, privacy, wallet and fleet ESI status), fleet list and battle report.
   - **Own data:** My Stats, My Uploads, privacy and wallet opt-out are only the token user's. The events feed still hides pilots who opted out. A delete only removes the caller's own upload.
   - **Writes:** `DELETE uploads/{id}`, `PUT settings/privacy`, `PUT settings/wallet-opt-out`. Turning the wallet opt-out on deletes stored payouts, the same as the events page. Upload and delete still need `desktop.pilotstats.upload` and `pilotstats.basic_access`. My Uploads needs the read scope and `pilotstats.basic_access`.
   - **ESI:** wallet connect and fleet tracking stay browser consent hops. The JSON returns the path and whether a token is already on file.
   - The bridge's current rule requires `pilotstats.basic_access` on every route, so reads need it too until a bridge that allows a lower per-route permission is installed. The routes then match the website: any signed-in member can read, and upload, delete and My Uploads stay gated.
+  - `my-stats` includes `weapon_weeks` (the weapon trend). `fleets` takes `range` (default `all`), `group` and `page` (50 a page), and returns each fleet's `summary` with `totals`, `groups`, `capped` and paging, matching the Fleets page.
 
 ## v0.3.0
 
