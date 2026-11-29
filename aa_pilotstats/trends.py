@@ -22,6 +22,7 @@ from django.utils import timezone
 from allianceauth.authentication.models import CharacterOwnership
 
 from .models import ISK_RATE_MIN_SECONDS, CombatLogUpload, NpcKillDaily, PayoutDaily
+from .parsing import WEAPONS_OTHER
 
 WEEKS = 12
 
@@ -187,3 +188,55 @@ def weapons(user, weeks=WEEKS, now=None) -> dict:
         shots = row["hits"] + row["misses"]
         row["hit_rate"] = row["hits"] * 100 / shots if shots else 0
     return {"rows": rows, "counted": counted, "missing": missing}
+
+
+def weapon_weeks(user, weeks=WEEKS, now=None, top=None) -> dict:
+    """Week-by-week DPS and hit rate for the pilot's top weapons, oldest week first.
+
+    ``{"labels": ["Nov 02", ...], "weapons": [{"weapon", "dps": [...], "hit_rate": [...]}]}``.
+    The weapons are ``weapons(user)``'s rows (pass *top* to reuse them), minus
+    the "Other" row, which mixes different weapons from session to session.
+    A weapon's DPS for a week is its damage over the length of that week's
+    sessions it fired in; like weekly DPS, sessions under 10 minutes don't
+    count toward it. Values are None for weeks the weapon wasn't fired (or,
+    for DPS, only fired in short sessions). Only sessions read with the
+    weapon breakdown count.
+    """
+    now = now or timezone.now()
+    first = week_start(now) - timedelta(weeks=weeks - 1)
+    starts = [(first + timedelta(weeks=index)).date() for index in range(weeks)]
+    top = top if top is not None else weapons(user, weeks, now)
+    names = [row["weapon"] for row in top["rows"] if row["weapon"] != WEAPONS_OTHER]
+    cells = {
+        name: {week: {"damage": 0, "hits": 0, "misses": 0, "dps_damage": 0, "seconds": 0.0} for week in starts}
+        for name in names
+    }
+    if names:
+        for session in (
+            CombatLogUpload.objects.filter(
+                uploaded_by=user, session_started__gte=first, session_ended__isnull=False,
+            ).only("pk", "session_started", "session_ended", "weapons_out")
+        ):
+            week = week_start(session.session_started).date()
+            seconds = max((session.session_ended - session.session_started).total_seconds(), 0.0)
+            for weapon in session.weapons_out or []:
+                cell = cells.get(weapon["weapon"], {}).get(week)
+                if cell is None:
+                    continue
+                cell["damage"] += weapon["damage"]
+                cell["hits"] += weapon["hits"]
+                cell["misses"] += weapon["misses"]
+                if seconds >= ISK_RATE_MIN_SECONDS:
+                    cell["dps_damage"] += weapon["damage"]
+                    cell["seconds"] += seconds
+
+    series = []
+    for name in names:
+        dps, hit_rate = [], []
+        for week in starts:
+            cell = cells[name][week]
+            shots = cell["hits"] + cell["misses"]
+            dps.append(round(cell["dps_damage"] / cell["seconds"], 1) if cell["seconds"] else None)
+            hit_rate.append(round(cell["hits"] * 100 / shots, 1) if shots else None)
+        series.append({"weapon": name, "dps": dps, "hit_rate": hit_rate})
+    return {"labels": [week.strftime("%b %d") for week in starts], "weapons": series}

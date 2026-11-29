@@ -672,6 +672,7 @@ def my_stats_context(user) -> dict:
             for week in weeks
         ],
     }
+    weapon_rows = trends.weapons(user)
     return {
         "weeks": list(reversed(weeks)),
         "weeks_oldest_first": weeks,
@@ -680,7 +681,8 @@ def my_stats_context(user) -> dict:
         "chart": chart,
         "has_sessions": any(week["sessions"] for week in weeks),
         "records": trends.records(user),
-        "weapons": trends.weapons(user),
+        "weapons": weapon_rows,
+        "weapon_trend": trends.weapon_weeks(user, top=weapon_rows),
         "wallet_connected": any(payouts.wallet_tracked(character) for character in characters),
         "week_count": trends.WEEKS,
     }

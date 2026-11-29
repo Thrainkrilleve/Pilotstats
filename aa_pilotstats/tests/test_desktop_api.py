@@ -237,6 +237,8 @@ class DesktopSummaryTests(DesktopApiTestCase):
         self.assertEqual(stats["this_week"]["damage_out"], 4200)
         self.assertEqual(stats["records"]["damage"]["id"], mine.pk)
         self.assertEqual(stats["weapons"]["rows"][0]["weapon"], "Mega Pulse Laser II")
+        self.assertEqual(stats["weapon_weeks"]["weapons"][0]["weapon"], "Mega Pulse Laser II")
+        self.assertEqual(len(stats["weapon_weeks"]["labels"]), 12)
         self.assertNotIn("Example Other", json.dumps(stats))
 
     def test_uploads_lists_only_the_callers_rows(self):

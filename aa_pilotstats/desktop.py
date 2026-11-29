@@ -460,6 +460,7 @@ def my_stats(request, response: HttpResponse):
             "rats_day": _day_total(records["rats_day"]),
         },
         "weapons": _plain(context["weapons"]),
+        "weapon_weeks": _plain(context["weapon_trend"]),
     }
 
 
