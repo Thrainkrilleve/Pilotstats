@@ -38,7 +38,7 @@ A note on naming: the installable/importable package is `aa_pilotstats` (distrib
 
 ## Known limitations
 
-- **Near-live, not live.** The folder scanner re-uploads a growing log about once a minute while its tab is open; there's no line-by-line live view yet, and closing the tab stops scanning. [AA Desktop](#automatic-upload-with-aa-desktop) uploads without an open tab.
+- **Near-live, not live.** The folder scanner re-uploads a growing log about once a minute while its tab is open; there's no line-by-line live view yet, and closing the tab stops scanning. [AA Desktop](#aa-desktop) uploads without an open tab.
 - Sessions uploaded before the "same session" matching was added have no header time stored, so a re-upload of one of those logs is stored as a new session; delete the old one from My Uploads.
 - **Only the combat log has DPS.** ESI has no combat or damage data. Payouts, rat counts, killmails and fleet rosters sit next to the Gamelog numbers. Damage, payout ISK, and kill value are never added together.
 - **Payouts lag up to an hour.** ESI caches the wallet journal for an hour, and the journal only goes back 30 days, so payouts from before a pilot connected their wallet (older than 30 days) can't be fetched.
@@ -147,9 +147,9 @@ Posts to one Discord channel through a webhook. There are no bot or slash comman
 
 AA Desktop is a desktop app that signs in to your Alliance Auth. With it, a pilot's Gamelogs are uploaded automatically while the app runs, with no browser tab open. It uses the same upload code as the folder scanner: the same ownership check, result codes and per-user limit (`PILOTSTATS_SCANNER_UPLOADS_PER_MINUTE`, shared between the scanner and the app). The same API returns the leaderboard, dashboard, My Stats, sessions, compare, events and fleets as JSON, so the app can draw those screens itself.
 
-This needs the `aa-desktop-bridge` plugin on your Auth. It isn't published yet, so for now this applies only to Auths that already run it. Without it, Pilot Stats doesn't register anything for the desktop app and works as before.
+This needs the [`aa-desktop-bridge`](https://pypi.org/project/aa-desktop-bridge/) plugin on your Auth. It works with every Alliance Auth 5.x release Pilot Stats supports. Without it, Pilot Stats doesn't register anything for the desktop app and works as before.
 
-1. Install and set up `aa-desktop-bridge` as its README says.
+1. Install `aa-desktop-bridge` (`pip install aa-desktop-bridge`, or add it to `conf/requirements.txt` and rebuild on Docker) and set it up as its README says.
 2. Add the Pilot Stats scopes to the scopes the OIDC provider knows about. Merge them into your existing `OAUTH2_PROVIDER["SCOPES"]` in `local.py`; don't replace the scopes already there:
 
 ```python
@@ -173,7 +173,7 @@ The app asks each pilot to approve a scope in the browser the first time it need
 
 Leaderboard query string, same as the page: `range` is `7d`, `30d` or `all`; `activity` is a session activity; `group` is `corporation` or `alliance`; `sort` is a column name. Compare takes `ids` (two to four). Money is a decimal string. Responses send `Cache-Control: no-store`.
 
-On the bridge shipped with AA Desktop today, every route also has to require the module permission `pilotstats.basic_access`, so the read routes above require it too until the bridge allows a route to require fewer permissions than that floor. After that, the read routes (except `GET uploads`) open to any active member with the read scope, which is who can open those pages on the website. `GET uploads`, upload, and delete stay behind `pilotstats.basic_access` either way. The Status page is not on this API.
+Pilot Stats gives its desktop module the required permission `pilotstats.basic_access`, and `aa-desktop-bridge` 0.2.0 makes every route of a module require that permission. So for now the read routes above need `pilotstats.basic_access` too, although the matching website pages are open to any logged-in member. If the bridge lets a route require less than its module, Pilot Stats uses that by itself, and the read routes (except `GET uploads`) open to any active member with the read scope. `GET uploads`, upload, and delete stay behind `pilotstats.basic_access` either way. The Status page is not on this API.
 
 Wallet connect and "track my fleet" stay browser consent hops to `/pilotstats/wallet/connect/` and `/pilotstats/fleets/track/`. `GET events` and `GET settings` report whether each of the pilot's characters already has the scope, and those paths. They do not complete ESI login.
 
@@ -264,8 +264,9 @@ python manage.py makemigrations pilotstats --check --dry-run
 `settings_dev.py` is not a production settings file. Confirm the pages against your real Alliance Auth theme in the Auth container when you care about Bootswatch colors; the nested leaderboard detail table is styled with the app's own classes for that reason.
 
 GitHub Actions runs `python manage.py test aa_pilotstats` and the `makemigrations --check` step on Python 3.12 with Redis 7.4:
-- on SQLite, against the oldest supported Alliance Auth (5.0.0, with django-esi 9.0.0 and the newest) and 5.6.0;
-- on MariaDB 10.11 and 11.8 with Alliance Auth 5.6.0, since real sites run MariaDB or MySQL.
+- on SQLite, against the oldest supported Alliance Auth (5.0.0, with django-esi 9.0.0 and the newest) and 5.6.0, without the desktop bridge;
+- on MariaDB 10.11 and 11.8 with Alliance Auth 5.6.0, since real sites run MariaDB or MySQL;
+- on SQLite with Alliance Auth 5.6.0 and `aa-desktop-bridge` 0.2.0 from PyPI, so the AA Desktop route tests run (they're skipped where the bridge isn't installed).
 
 To run the suite on MariaDB or MySQL locally, point `settings_dev.py` at a throwaway server with environment variables (the database user needs to create the `test_` database):
 
