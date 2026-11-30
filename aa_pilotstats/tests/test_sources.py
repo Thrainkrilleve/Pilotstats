@@ -182,9 +182,26 @@ class PullWalletTaskTests(TestCase):
         journal = [_entry(10, "bounty_prizes", 2_000_000.0, reason="23707: 4")]
         with mock.patch.object(tasks.providers, "wallet_journal", return_value=journal) as call:
             tasks.pull_wallet_journal(self.character.character_id)
-        call.assert_called_once_with(self.character.character_id, self.token)
+        call.assert_called_once_with(self.character.character_id, self.token, use_etag=False)  # nothing stored yet
         self.assertEqual(Payout.objects.count(), 1)
         self.resolve.assert_called_once_with([23707])
+
+    def test_etag_only_once_something_is_stored(self):
+        journal = [_entry(10, "bounty_prizes", 2_000_000.0, reason="23707: 4")]
+        with mock.patch.object(tasks.providers, "wallet_journal", return_value=journal) as call:
+            tasks.pull_wallet_journal(self.character.character_id)
+            tasks.pull_wallet_journal(self.character.character_id)
+        self.assertEqual([c.kwargs["use_etag"] for c in call.call_args_list], [False, True])
+
+    def test_after_the_opt_out_deleted_everything_the_next_pull_is_in_full(self):
+        journal = [_entry(10, "bounty_prizes", 2_000_000.0, reason="23707: 4")]
+        with mock.patch.object(tasks.providers, "wallet_journal", return_value=journal):
+            tasks.pull_wallet_journal(self.character.character_id)
+        payouts.delete_wallet_data(self.user)  # "Don't read my wallet" on, then off again
+        with mock.patch.object(tasks.providers, "wallet_journal", return_value=journal) as call:
+            tasks.pull_wallet_journal(self.character.character_id)
+        self.assertFalse(call.call_args.kwargs["use_etag"])
+        self.assertEqual(Payout.objects.count(), 1)  # the deleted line is back
 
     def test_not_modified_is_a_no_op(self):
         with mock.patch.object(

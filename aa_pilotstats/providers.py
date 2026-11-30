@@ -29,11 +29,11 @@ esi = ESIClientProvider(
 )
 
 
-def wallet_journal(character_id: int, token):
-    """All pages of the journal (30 days). Raises HTTPNotModified when unchanged."""
+def wallet_journal(character_id: int, token, use_etag: bool = True):
+    """All pages of the journal (30 days). With ``use_etag``, raises HTTPNotModified when unchanged."""
     return esi.client.Wallet.GetCharactersCharacterIdWalletJournal(
         character_id=character_id, token=token,
-    ).results(use_etag=True)
+    ).results(use_etag=use_etag)
 
 
 def character_fleet(character_id: int, token):

@@ -58,6 +58,7 @@ from .models import (
     KillmailParticipant,
     NpcKillDaily,
     Payout,
+    PayoutDaily,
     R2Z2State,
     TrackedFleet,
 )
@@ -109,8 +110,17 @@ def pull_wallet_journal(self, character_id: int):
     token = Token.get_token(character_id, [WALLET_SCOPE])
     if not token or token.user_id != ownership.user_id:
         return
+    # Pilot Stats' ETag for the journal outlives what it stored. With nothing
+    # stored for this character (a first pull, or right after "Don't read my
+    # wallet" deleted it and was turned off again), fetch in full: an ETag
+    # request would answer 304 until the next journal entry, and those 30
+    # days would never come back.
+    stored = (
+        PayoutDaily.objects.filter(character=character).exists()
+        or NpcKillDaily.objects.filter(character=character).exists()
+    )
     try:
-        entries = providers.wallet_journal(character_id, token)
+        entries = providers.wallet_journal(character_id, token, use_etag=stored)
     except HTTPNotModified:
         return
     except (ESIBucketLimitException, ESIErrorLimitException) as exc:
