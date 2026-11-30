@@ -57,10 +57,11 @@ def fleet_members(fleet_id: int, token):
 def mining_ledger(character_id: int, token):
     """All pages of the character's mining ledger (30 days).
 
-    No ETag: django-esi shares ETags between apps, so after another app
-    (corptools, say) read the same ledger with the same token, an ETag
-    request answers 304 and Pilot Stats would never see the 30 days it
-    hasn't stored yet. The ledger is small and read hourly.
+    No ETag. Pilot Stats' ETag for a character outlives the rows it stored:
+    after "Don't read my mining ledger" deletes them and the pilot turns it
+    off again, an ETag request would answer 304 until they mine again, and
+    the deleted 30 days would never come back. The ledger is small and read
+    hourly, and django-esi's response cache still applies.
     """
     return esi.client.Industry.GetCharactersCharacterIdMining(
         character_id=character_id, token=token,
