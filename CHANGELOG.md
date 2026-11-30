@@ -1,7 +1,32 @@
 # Changelog
 
-## Unreleased
+## v0.4.0
 
+To upgrade:
+
+1. `pip install -U aa-pilotstats`
+2. `python manage.py migrate` (adds `0009_mining`)
+3. `python manage.py collectstatic`
+4. Add the mining task to `CELERYBEAT_SCHEDULE` in `local.py` (as in the README's installation steps), then restart Auth (gunicorn and the Celery workers):
+
+   ```python
+   CELERYBEAT_SCHEDULE["pilotstats_pull_mining_ledgers"] = {
+       "task": "aa_pilotstats.tasks.pull_all_mining_ledgers",
+       "schedule": crontab(minute="37"),  # hourly; mining ledger, and ore prices once a day
+   }
+   ```
+
+   Until it's added, the startup check `pilotstats.W002` lists it as missing.
+5. Tell miners to open **Mining → My Mining** and connect their characters' mining. Characters that already granted the mining scope for another app (corptools, say) are read without that; pilots who don't want that can tick "Don't read my mining ledger".
+
+- **Mining.** A new Mining tab in Pilot Stats, from each pilot's EVE mining ledger (ESI scope `esi-industry.read_character_mining.v1`). Nothing is added to the Auth dashboard widget.
+  - **Mining leaderboard:** the last 7 or 30 days or all time, by the day mined; one row per main with alts rolled up; sortable by estimated ISK, units, or ore, moon ore, ice and gas; grouped by corporation or alliance; CSV.
+  - **My Mining:** this and last week's estimated ISK and units, a 12-week chart stacked by ore, moon ore, ice and gas, totals by ore type and by solar system, each character's connection, a "Connect a character's mining" button, and "Don't read my mining ledger" (which also deletes stored mining).
+  - **ISK is an estimate:** units times ESI's average market price, refreshed about once a day; the pages show the price age. Ore with no ESI price counts as 0 and is marked.
+  - **History builds up:** ESI reports 30 days; Pilot Stats keeps the days after that. Connecting a character brings in its last 30 days.
+  - **Status page:** a Mining check (characters connected, newest day, price age) and the new `pull_all_mining_ledgers` task. While nobody has connected mining, the task being unscheduled is only info.
+  - **AA Desktop JSON:** `GET mining` (`range`, `sort`, `group`) and `GET mining/me`, under `desktop.pilotstats.read`.
+- **Wallet: deleted payouts come back after the opt-out.** Turning "Don't read my wallet" on and off again left the journal's ETag in place, so pulls answered "not modified" until the next journal entry and the deleted 30 days never returned. The journal is now fetched in full while nothing is stored for a character.
 - **AA Desktop setup:** `aa-desktop-bridge` is on PyPI now, so the README's AA Desktop section installs it with `pip install aa-desktop-bridge` (or `conf/requirements.txt` on Docker) and no longer says it's unpublished. It works with every Alliance Auth 5.x release. The section also says plainly why the desktop read routes need `pilotstats.basic_access` with bridge 0.2.0.
 - **CI:** a new test job installs `aa-desktop-bridge` 0.2.0 from PyPI on Alliance Auth 5.6.0, so the AA Desktop route tests run on every push and pull request instead of being skipped. The other jobs still run without the bridge. One desktop My Stats test no longer fails during the first hour of a Monday (UTC), when its session falls in the previous EVE week.
 - **README:** the AA Desktop link under "Known limitations" pointed to a heading that no longer exists.

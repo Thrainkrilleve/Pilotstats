@@ -4,9 +4,13 @@ What's planned for Pilot Stats, roughly in order. Released work is in the [chang
 
 ## Next
 
-Nothing is planned right now. Requests and ideas go in [issues](https://github.com/Thrainkrilleve/PilotStats/issues).
+1. **Mining from Gamelogs.** Read the mining lines of uploaded and scanned Gamelogs (ore, units and m³ per cycle), so a session shows its yield and m³ per hour next to the ledger totals. It waits for a sample Gamelog from a mining session to build the parser against.
+
+Requests and ideas go in [issues](https://github.com/Thrainkrilleve/PilotStats/issues).
 
 ## Released
+
+**v0.4.0** adds Mining: a mining leaderboard and My Mining from each pilot's EVE mining ledger, with estimated ISK. Details are in the [changelog](CHANGELOG.md).
 
 **AA Desktop.** The desktop app and `aa-desktop-bridge` 0.2.0 are out, with the bridge on PyPI. Pilot Stats 0.3.1 has everything they use: background Gamelog uploads and the JSON for the leaderboard, dashboard, My Stats, sessions, compare, events and fleets. Setup is in the README's [AA Desktop](README.md#aa-desktop) section.
 

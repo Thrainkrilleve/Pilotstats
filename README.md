@@ -33,6 +33,7 @@ A note on naming: the installable/importable package is `aa_pilotstats` (distrib
 - **Session page** — the upload-result dashboard (tiles, a damage-and-reps-over-time chart, hit-quality bars, top targets and attackers, recent activity) has a stable URL, linked from My Uploads. Any logged-in member can open it.
 - **My Uploads** shows duration, your last session, and your 30-day damage rank.
 - **Events** lists recent lines from uploaded sessions. One checkbox hides your sessions from that list; leaderboard totals are unchanged. Live tailing is not in this version.
+- **Mining** — a mining leaderboard (7 days, 30 days or all time; by estimated ISK, units, or ore, moon ore, ice and gas; grouped by corporation or alliance; CSV) and **My Mining** (weekly estimated ISK, a 12-week chart by kind, totals by ore and solar system). It comes from each pilot's EVE mining ledger once they connect it on My Mining. ISK is an estimate: units times ESI's average market price. It's not on the Auth dashboard widget.
 - **Dashboard widget** with your last-7-days damage and reps, last session, and 7-day damage rank.
 - **Shared section nav** on every page: Leaderboard, Upload, My Uploads, Events. Upload and My Uploads are shown only when you can upload.
 
@@ -113,6 +114,7 @@ A note on naming: the installable/importable package is `aa_pilotstats` (distrib
 | ESI wallet journal | Payout ISK (bounty, ESS, mission), rats killed | Hourly per character that connected its wallet | Optional per pilot: `esi-wallet.read_character_wallet.v1` |
 | zKillboard R2Z2 | Kills, losses, ISK destroyed/lost, killmail damage | Every minute from zKill's public feed | Nothing from pilots |
 | ESI fleet | Who was in a fleet, hull, combat-log coverage | Every minute while a fleet is tracked | Optional, fleet boss only: `esi-fleets.read_fleet.v1` |
+| ESI mining ledger | Units mined per day, solar system and ore; estimated ISK | Hourly per character that connected its mining (ore prices about once a day) | Optional per pilot: `esi-industry.read_character_mining.v1` |
 
 **What's stored, and what isn't:**
 - **Wallet:**
@@ -124,8 +126,12 @@ A note on naming: the installable/importable package is `aa_pilotstats` (distrib
   - By default, the corps and alliances of mains in the `Member` state are tracked.
   - Edit the list under *Admin → Pilot Stats → tracked corporations and alliances*.
 - **Fleets:** pilot id, hull, and first and last time seen. Tracking stops by itself when the boss leaves or hands over the fleet.
+- **Mining:**
+  - Kept: character, day, solar system, ore type and units, as EVE's ledger reports them. ESI covers 30 days; Pilot Stats keeps the days after that, so history builds up.
+  - Prices: ESI's average and adjusted price for the ore types seen mined, refreshed about once a day. Solar system names are looked up once.
+  - Other apps (corptools, for one) ask for the same scope. A pilot can tick "Don't read my mining ledger" on My Mining any time; that also deletes what was stored.
 
-ESI calls use django-esi's client with a pinned compatibility date (`PILOTSTATS_ESI_COMPATIBILITY_DATE`) and its built-in ETag and rate-limit handling. Only the wallet journal, character fleet and fleet members routes are called.
+ESI calls use django-esi's client with a pinned compatibility date (`PILOTSTATS_ESI_COMPATIBILITY_DATE`) and its built-in ETag and rate-limit handling. Only the wallet journal, character mining ledger, character fleet and fleet members routes are called with pilots' tokens, plus the public market prices and universe names routes.
 
 ## Discord feed
 
@@ -171,7 +177,7 @@ The app asks each pilot to approve a scope in the browser the first time it need
 
 | Token needs | Routes |
 |---|---|
-| `desktop.pilotstats.read` | `GET leaderboard`, `dashboard`, `my-stats`, `sessions/{id}`, `compare`, `events`, `fleets`, `fleets/{id}`, `settings`. `PUT settings/privacy` and `PUT settings/wallet-opt-out` (the signed-in pilot's own flags). |
+| `desktop.pilotstats.read` | `GET leaderboard`, `dashboard`, `my-stats`, `sessions/{id}`, `compare`, `events`, `fleets`, `fleets/{id}`, `mining`, `mining/me`, `settings`. `PUT settings/privacy` and `PUT settings/wallet-opt-out` (the signed-in pilot's own flags). |
 | `desktop.pilotstats.read` and `pilotstats.basic_access` | `GET uploads` (My Uploads). |
 | `desktop.pilotstats.upload` and `pilotstats.basic_access` | `POST upload`, `GET characters`, `DELETE uploads/{id}` (only that pilot's own upload; someone else's id is a 404). |
 
