@@ -71,7 +71,16 @@ class DesktopApiTestCase(DesktopTestCase):
                 payout=None, feed=None, filename="session.txt"):
         user = user or self.user
         character = character or self.character
-        started = timezone.now() - timedelta(days=days_ago, hours=1)
+        now = timezone.now()
+        started = now - timedelta(days=days_ago, hours=1)
+        # My Stats counts a session in the EVE week it was flown (Monday 00:00 UTC).
+        # An hour before "now" is last week during the first hour of Monday, so a
+        # current session stays on this side of that boundary. character + log_started
+        # is unique, so each one steps forward from Monday 00:01 instead of sharing it.
+        if days_ago == 0:
+            opened = trends.week_start(now)
+            if started < opened:
+                started = opened + timedelta(minutes=1 + CombatLogUpload.objects.count())
         ended = started + timedelta(minutes=30)
         return CombatLogUpload.objects.create(
             character=character,
@@ -235,12 +244,8 @@ class DesktopSummaryTests(DesktopApiTestCase):
         self.assertEqual(stats["week_count"], 12)
         self.assertEqual(len(stats["weeks"]), 12)
         self.assertEqual(len(stats["chart"]["labels"]), 12)
-        # The session started an hour ago, which is last EVE week during the
-        # first hour of a Monday (UTC), so look up the week it was flown in.
-        flown_week = trends.week_start(mine.session_started).date().isoformat()
-        by_week = {week["week"]: week for week in stats["weeks"]}
-        self.assertEqual(by_week[flown_week]["damage_out"], 4200)
-        self.assertIn(stats["this_week"]["damage_out"], (0, 4200))
+        self.assertEqual(stats["this_week"]["damage_out"], 4200)
+        self.assertEqual(trends.week_start(mine.session_started), trends.week_start(timezone.now()))
         self.assertEqual(stats["records"]["damage"]["id"], mine.pk)
         self.assertEqual(stats["weapons"]["rows"][0]["weapon"], "Mega Pulse Laser II")
         self.assertEqual(stats["weapon_weeks"]["weapons"][0]["weapon"], "Mega Pulse Laser II")
