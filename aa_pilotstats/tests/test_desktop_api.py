@@ -20,6 +20,7 @@ from django.utils import timezone
 # Alliance Auth
 from allianceauth.tests.auth_utils import AuthUtils
 
+from .. import trends
 from ..models import CombatLogUpload, Payout, PayoutDaily, PilotSettings, TrackedFleet
 from ..models import FleetMember
 from .test_desktop import BASE, BRIDGE, SCOPE, DesktopTestCase
@@ -234,7 +235,12 @@ class DesktopSummaryTests(DesktopApiTestCase):
         self.assertEqual(stats["week_count"], 12)
         self.assertEqual(len(stats["weeks"]), 12)
         self.assertEqual(len(stats["chart"]["labels"]), 12)
-        self.assertEqual(stats["this_week"]["damage_out"], 4200)
+        # The session started an hour ago, which is last EVE week during the
+        # first hour of a Monday (UTC), so look up the week it was flown in.
+        flown_week = trends.week_start(mine.session_started).date().isoformat()
+        by_week = {week["week"]: week for week in stats["weeks"]}
+        self.assertEqual(by_week[flown_week]["damage_out"], 4200)
+        self.assertIn(stats["this_week"]["damage_out"], (0, 4200))
         self.assertEqual(stats["records"]["damage"]["id"], mine.pk)
         self.assertEqual(stats["weapons"]["rows"][0]["weapon"], "Mega Pulse Laser II")
         self.assertEqual(stats["weapon_weeks"]["weapons"][0]["weapon"], "Mega Pulse Laser II")

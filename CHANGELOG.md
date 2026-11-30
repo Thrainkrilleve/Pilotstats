@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **AA Desktop setup:** `aa-desktop-bridge` is on PyPI now, so the README's AA Desktop section installs it with `pip install aa-desktop-bridge` (or `conf/requirements.txt` on Docker) and no longer says it's unpublished. It works with every Alliance Auth 5.x release. The section also says plainly why the desktop read routes need `pilotstats.basic_access` with bridge 0.2.0.
+- **CI:** a new test job installs `aa-desktop-bridge` 0.2.0 from PyPI on Alliance Auth 5.6.0, so the AA Desktop route tests run on every push and pull request instead of being skipped. The other jobs still run without the bridge. One desktop My Stats test no longer fails during the first hour of a Monday (UTC), when its session falls in the previous EVE week.
+- **README:** the AA Desktop link under "Known limitations" pointed to a heading that no longer exists.
+
 ## v0.3.1
 
 To upgrade:

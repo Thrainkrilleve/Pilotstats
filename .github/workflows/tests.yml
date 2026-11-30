@@ -6,20 +6,28 @@ on:
 
 jobs:
   test:
-    name: Alliance Auth ${{ matrix.allianceauth }}${{ matrix.esi && format(' / django-esi {0}', matrix.esi) || '' }}
+    name: Alliance Auth ${{ matrix.allianceauth }}${{ matrix.esi && format(' / django-esi {0}', matrix.esi) || '' }}${{ matrix.bridge && format(' / aa-desktop-bridge {0}', matrix.bridge) || '' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         # Oldest supported Auth (with the oldest and newest django-esi it
-        # allows) and the release COMP's playground runs.
+        # allows) and the release COMP's playground runs. The last job adds
+        # aa-desktop-bridge so the AA Desktop route tests run; the others
+        # check Pilot Stats works without it.
         include:
           - allianceauth: "5.0.0"
             esi: "9.0.0"
+            bridge: ""
           - allianceauth: "5.0.0"
             esi: ""
+            bridge: ""
           - allianceauth: "5.6.0"
             esi: ""
+            bridge: ""
+          - allianceauth: "5.6.0"
+            esi: ""
+            bridge: "0.2.0"
     services:
       redis:
         image: redis:7.4
@@ -47,6 +55,11 @@ jobs:
           # site that was set up before django-sri 1.0.
           pip install "allianceauth==${{ matrix.allianceauth }}" "django-sri<1" ${{ matrix.esi && format('"django-esi=={0}"', matrix.esi) || '' }}
           pip install -e . --no-deps
+      - name: Install aa-desktop-bridge ${{ matrix.bridge }}
+        if: matrix.bridge != ''
+        run: |
+          pip install "aa-desktop-bridge==${{ matrix.bridge }}"
+          python -c "import aa_desktop_bridge"
       - name: Check migrations match the models
         env:
           DJANGO_SETTINGS_MODULE: settings_dev
