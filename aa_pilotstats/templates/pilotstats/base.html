@@ -49,6 +49,13 @@
                 {% trans "Fleets" %}
             </a>
         </li>
+        <li class="nav-item">
+            <a href="{% url 'pilotstats:mining' %}"
+               class="nav-link{% if url_name == 'mining' or url_name == 'my_mining' %} active{% endif %}"
+               {% if url_name == 'mining' or url_name == 'my_mining' %}aria-current="page"{% endif %}>
+                {% trans "Mining" %}
+            </a>
+        </li>
         {% if perms.pilotstats.view_status %}
         <li class="nav-item">
             <a href="{% url 'pilotstats:status' %}"

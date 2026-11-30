@@ -22,5 +22,9 @@ urlpatterns = [
     path("fleets/track/", views.track_fleet, name="track_fleet"),
     path("fleets/<int:pk>/", views.fleet_detail, name="fleet"),
     path("fleets/<int:pk>/stop/", views.stop_fleet, name="stop_fleet"),
+    path("mining/", views.mining_board, name="mining"),
+    path("mining/me/", views.my_mining, name="my_mining"),
+    path("mining/connect/", views.connect_mining, name="connect_mining"),
+    path("mining/settings/", views.mining_settings, name="mining_settings"),
     path("status/", views.status_page, name="status"),
 ]

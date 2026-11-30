@@ -47,16 +47,17 @@ from esi.decorators import token_required
 from esi.exceptions import HTTPClientError
 from esi.models import Token
 
-from . import compare, fleets, payouts, status, tasks, trends, typenames
+from . import compare, fleets, mining, payouts, status, tasks, trends, typenames
 from .app_settings import (
     FLEET_SCOPE,
+    MINING_SCOPE,
     PAYOUT_TAIL_MINUTES,
     SCANNER_RECENT_DAYS,
     SCANNER_UPLOADS_PER_MINUTE,
     SESSION_LINK_MINUTES,
     WALLET_SCOPE,
 )
-from .forms import LogUploadForm, PrivacyForm
+from .forms import LogUploadForm, MiningSettingsForm, PrivacyForm
 from .leaderboard import (
     DETAIL_FIELDS,
     RANGE_DAYS,
@@ -694,6 +695,158 @@ def my_stats_context(user) -> dict:
 def my_stats(request):
     """The logged-in pilot's own weekly trends and personal records."""
     return render(request, "pilotstats/my_stats.html", my_stats_context(request.user))
+
+
+# ---------------------------------------------------------------------------
+# Mining (ESI mining ledger)
+# ---------------------------------------------------------------------------
+
+MINING_KIND_LABELS = {
+    mining.KIND_ORE: _("Ore"),
+    mining.KIND_MOON: _("Moon ore"),
+    mining.KIND_ICE: _("Ice"),
+    mining.KIND_GAS: _("Gas"),
+    mining.KIND_UNKNOWN: _("Not looked up yet"),
+}
+MINING_RANGES = [("7d", _("Last 7 days")), ("30d", _("Last 30 days")), ("all", _("All time"))]
+
+
+def mining_board_context(range_key=None, sort_key=None, group=None) -> dict:
+    """The mining leaderboard's context, shared with the AA Desktop ``mining`` route."""
+    range_key = range_key if range_key in ("7d", "30d", "all") else "30d"
+    sort_key = sort_key if sort_key in mining.SORT_KEYS else "isk"
+    group = group if group in ("corporation", "alliance") else ""
+    rows = mining.cached_leaderboard(range_key, sort_key)
+    return {
+        "rows": rows,
+        "groups": mining.group_rows(rows, by=group) if group else None,
+        "group": group,
+        "group_choices": [("", _("Pilots")), ("corporation", _("Corporations")), ("alliance", _("Alliances"))],
+        "range_key": range_key,
+        "ranges": MINING_RANGES,
+        "sort_key": sort_key,
+        "sort_choices": [("isk", _("Estimated ISK")), ("units", _("Units"))] + [
+            (kind, MINING_KIND_LABELS[kind]) for kind in (mining.KIND_ORE, mining.KIND_MOON, mining.KIND_ICE, mining.KIND_GAS)
+        ],
+        "kind_labels": MINING_KIND_LABELS,
+        "prices_updated_at": mining.prices_updated_at(),
+    }
+
+
+def _mining_csv(context):
+    response = HttpResponse(content_type="text/csv; charset=utf-8")
+    name = "-".join(filter(None, ["pilotstats-mining", context["group"] or "pilots", context["range_key"]]))
+    response["Content-Disposition"] = f'attachment; filename="{name}.csv"'
+    writer = csv.writer(response)
+    kinds = (mining.KIND_ORE, mining.KIND_MOON, mining.KIND_ICE, mining.KIND_GAS)
+    header = ["Units", "Estimated ISK"] + [f"{str(MINING_KIND_LABELS[kind])} ISK" for kind in kinds]
+    if context["groups"] is not None:
+        writer.writerow([context["group"].capitalize(), "Pilots"] + header)
+        for row in context["groups"]:
+            label = row["label"] if row["known"] else "Unknown"
+            writer.writerow([_csv_text(label), row["pilots"], row["units"], f"{row['isk']:.2f}"]
+                            + [f"{row[kind]:.2f}" for kind in kinds])
+    else:
+        writer.writerow(["Pilot"] + header)
+        for row in context["rows"]:
+            writer.writerow([_csv_text(row["label"]), row["units"], f"{row['isk']:.2f}"]
+                            + [f"{row[kind]:.2f}" for kind in kinds])
+    return response
+
+
+@login_required
+def mining_board(request):
+    """Miners ranked by estimated ISK (or units, or a kind of ore), from the ESI mining ledger."""
+    context = mining_board_context(request.GET.get("range"), request.GET.get("sort"), request.GET.get("group"))
+    if request.GET.get("format") == "csv":
+        return _mining_csv(context)
+    return render(request, "pilotstats/mining.html", context)
+
+
+def my_mining_context(user) -> dict:
+    """My Mining's context, shared with the AA Desktop ``mining/me`` route."""
+    data = mining.my_mining(user)
+    weeks = data["weeks"]
+    characters = [
+        {"character": ownership.character, "connected": mining.tracked(ownership.character)}
+        for ownership in CharacterOwnership.objects.filter(user=user).select_related("character")
+        .order_by("character__character_name")
+    ]
+    opted_out = PilotSettings.objects.filter(user=user, mining_opt_out=True).exists()
+    chart_kinds = (mining.KIND_ORE, mining.KIND_MOON, mining.KIND_ICE, mining.KIND_GAS)
+    return {
+        "mining": data,
+        "this_week": weeks[-1],
+        "last_week": weeks[-2],
+        "week_count": mining.MY_WEEKS,
+        "has_mining": bool(data["units"]),
+        "chart": {
+            "labels": [week["week"].strftime("%b %d") for week in weeks],
+            "series": [
+                {"kind": kind, "label": str(MINING_KIND_LABELS[kind]),
+                 "isk": [float(round(week[kind])) for week in weeks]}
+                for kind in chart_kinds
+            ],
+        },
+        "characters": characters,
+        "any_connected": any(row["connected"] for row in characters),
+        "opted_out": opted_out,
+        "settings_form": MiningSettingsForm(initial={"mining_opt_out": opted_out}),
+        "kind_labels": MINING_KIND_LABELS,
+        "prices_updated_at": mining.prices_updated_at(),
+    }
+
+
+@login_required
+def my_mining(request):
+    """The logged-in pilot's own mining: weekly ISK, ores, systems, and connecting characters."""
+    return render(request, "pilotstats/my_mining.html", my_mining_context(request.user))
+
+
+@login_required
+@token_required(scopes=[MINING_SCOPE])
+def connect_mining(request, token):
+    """Optional: grant the mining scope for one character. Its ledger is read hourly."""
+    if not CharacterOwnership.objects.filter(user=request.user, character__character_id=token.character_id).exists():
+        messages.error(request, _("That character isn't one of yours on Auth, so its mining won't be read."))
+        return redirect("pilotstats:my_mining")
+    if PilotSettings.objects.filter(user=request.user, mining_opt_out=True).exists():
+        messages.warning(
+            request,
+            _("Mining access granted, but \"Don't read my mining ledger\" is on. Untick it to start reading it."),
+        )
+        return redirect("pilotstats:my_mining")
+    tasks.pull_mining_ledger.delay(token.character_id)
+    messages.success(
+        request,
+        _("Mining connected for %(name)s. It shows up within the hour (EVE updates the ledger about hourly).")
+        % {"name": token.character_name},
+    )
+    return redirect("pilotstats:my_mining")
+
+
+def save_mining_opt_out(user, opt_out: bool) -> bool:
+    """Store the My Mining checkbox. Returns whether stored mining was deleted (turning it on)."""
+    settings_obj, _created = PilotSettings.objects.get_or_create(user=user)
+    turning_off = opt_out and not settings_obj.mining_opt_out
+    settings_obj.mining_opt_out = opt_out
+    settings_obj.save(update_fields=["mining_opt_out"])
+    if turning_off:
+        mining.delete_mining_data(user)
+    return turning_off
+
+
+@login_required
+def mining_settings(request):
+    if request.method != "POST":
+        return redirect("pilotstats:my_mining")
+    form = MiningSettingsForm(request.POST)
+    if form.is_valid():
+        if save_mining_opt_out(request.user, form.cleaned_data["mining_opt_out"]):
+            messages.success(request, _("Your mining ledger won't be read, and the stored mining was deleted."))
+        else:
+            messages.success(request, _("Saved."))
+    return redirect("pilotstats:my_mining")
 
 
 # ---------------------------------------------------------------------------
