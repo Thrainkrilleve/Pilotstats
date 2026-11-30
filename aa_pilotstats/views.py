@@ -715,13 +715,15 @@ def mining_board_context(range_key=None, sort_key=None, group=None) -> dict:
     """The mining leaderboard's context, shared with the AA Desktop ``mining`` route."""
     range_key = range_key if range_key in ("7d", "30d", "all") else "30d"
     sort_key = sort_key if sort_key in mining.SORT_KEYS else "isk"
-    group = group if group in ("corporation", "alliance") else ""
+    group = group if group in ("corporation", "alliance", "ore") else ""
     rows = mining.cached_leaderboard(range_key, sort_key)
     return {
         "rows": rows,
-        "groups": mining.group_rows(rows, by=group) if group else None,
+        "groups": mining.group_rows(rows, by=group) if group in ("corporation", "alliance") else None,
+        "ores": mining.ore_rows(rows) if group == "ore" else None,
         "group": group,
-        "group_choices": [("", _("Pilots")), ("corporation", _("Corporations")), ("alliance", _("Alliances"))],
+        "group_choices": [("", _("Pilots")), ("ore", _("Ores")), ("corporation", _("Corporations")),
+                          ("alliance", _("Alliances"))],
         "range_key": range_key,
         "ranges": MINING_RANGES,
         "sort_key": sort_key,
@@ -740,6 +742,13 @@ def _mining_csv(context):
     writer = csv.writer(response)
     kinds = (mining.KIND_ORE, mining.KIND_MOON, mining.KIND_ICE, mining.KIND_GAS)
     header = ["Units", "Estimated ISK"] + [f"{str(MINING_KIND_LABELS[kind])} ISK" for kind in kinds]
+    if context["ores"] is not None:
+        writer.writerow(["Ore", "Type ID", "Kind", "Pilots", "Units", "Estimated ISK", "Share of units %"])
+        for ore in context["ores"]:
+            writer.writerow([_csv_text(ore["name"]), ore["type_id"], str(MINING_KIND_LABELS[ore["kind"]]),
+                             ore["pilots"], ore["units"], f"{ore['isk']:.2f}" if ore["priced"] else "",
+                             ore["share"]])
+        return response
     if context["groups"] is not None:
         writer.writerow([context["group"].capitalize(), "Pilots"] + header)
         for row in context["groups"]:
@@ -747,10 +756,11 @@ def _mining_csv(context):
             writer.writerow([_csv_text(label), row["pilots"], row["units"], f"{row['isk']:.2f}"]
                             + [f"{row[kind]:.2f}" for kind in kinds])
     else:
-        writer.writerow(["Pilot"] + header)
+        writer.writerow(["Pilot"] + header + ["Ores"])
         for row in context["rows"]:
+            ores = "; ".join(f"{ore['name']} {ore['units']}" for ore in row["ores"])
             writer.writerow([_csv_text(row["label"]), row["units"], f"{row['isk']:.2f}"]
-                            + [f"{row[kind]:.2f}" for kind in kinds])
+                            + [f"{row[kind]:.2f}" for kind in kinds] + [_csv_text(ores)])
     return response
 
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Mining leaderboard: which ores were mined.** Each pilot's row lists their top ores under the name, and expanding it shows every ore type (units and estimated ISK) above the characters. A new **Ores** view ranks the ore types themselves: kind, pilots, units, share of units and estimated ISK. The CSV has the same view, and the pilot CSV gains an Ores column. AA Desktop `GET mining` adds `ores` and `units_by_kind` to each row, and `group=ore`.
+- **Ore, moon ore, ice and gas columns** show "—" when nothing of that kind was mined, and the units when there's no price yet, instead of "0 ISK".
+- **Prices right after connecting.** A pull that stores an ore with no price yet now fetches ore prices at once (at most once per five minutes), instead of showing 0 ISK until the next hourly run.
+
 ## v0.4.0
 
 To upgrade:

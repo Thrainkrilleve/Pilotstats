@@ -33,7 +33,7 @@ A note on naming: the installable/importable package is `aa_pilotstats` (distrib
 - **Session page** — the upload-result dashboard (tiles, a damage-and-reps-over-time chart, hit-quality bars, top targets and attackers, recent activity) has a stable URL, linked from My Uploads. Any logged-in member can open it.
 - **My Uploads** shows duration, your last session, and your 30-day damage rank.
 - **Events** lists recent lines from uploaded sessions. One checkbox hides your sessions from that list; leaderboard totals are unchanged. Live tailing is not in this version.
-- **Mining** — a mining leaderboard (7 days, 30 days or all time; by estimated ISK, units, or ore, moon ore, ice and gas; grouped by corporation or alliance; CSV) and **My Mining** (weekly estimated ISK, a 12-week chart by kind, totals by ore and solar system). It comes from each pilot's EVE mining ledger once they connect it on My Mining. ISK is an estimate: units times ESI's average market price. It's not on the Auth dashboard widget.
+- **Mining** — a mining leaderboard (7 days, 30 days or all time; by estimated ISK, units, or ore, moon ore, ice and gas; the ores each pilot mined; ranked by ore type, or grouped by corporation or alliance; CSV) and **My Mining** (weekly estimated ISK, a 12-week chart by kind, totals by ore and solar system). It comes from each pilot's EVE mining ledger once they connect it on My Mining. ISK is an estimate: units times ESI's average market price. It's not on the Auth dashboard widget.
 - **Dashboard widget** with your last-7-days damage and reps, last session, and 7-day damage rank.
 - **Shared section nav** on every page: Leaderboard, Upload, My Uploads, Events. Upload and My Uploads are shown only when you can upload.
 
