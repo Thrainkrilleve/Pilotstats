@@ -1,0 +1,155 @@
+{% extends 'pilotstats/base.html' %}
+{% load i18n static pilotstats %}
+
+{% block pilotstats_content %}
+<h1 class="mb-1">{% trans "My Mining" %}</h1>
+<p class="text-body-secondary small mb-3">
+    {% blocktrans trimmed with weeks=week_count %}
+    Your last {{ weeks }} weeks from EVE's mining ledger, by the day mined (weeks start Monday 00:00 EVE time).
+    ISK is an estimate: units times ESI's average market price.
+    {% endblocktrans %}
+    {% if prices_updated_at %}{% blocktrans with ago=prices_updated_at|timesince %}Prices updated {{ ago }} ago.{% endblocktrans %}{% endif %}
+</p>
+
+{% if messages %}
+{% for message in messages %}
+<div class="alert alert-{{ message.tags }}">{{ message }}</div>
+{% endfor %}
+{% endif %}
+
+<div class="pstats-stat-grid mb-3">
+    <div class="pstats-stat-card bg-body-tertiary text-body">
+        <div class="pstats-stat-label text-body-secondary">{% trans "Est. ISK this week" %}</div>
+        <div class="pstats-stat-value pstats-col-isk">{{ this_week.isk|isk }}</div>
+        <div class="pstats-stat-foot text-body-secondary">{% trans "last week" %}: {{ last_week.isk|isk }}</div>
+    </div>
+    <div class="pstats-stat-card bg-body-tertiary text-body">
+        <div class="pstats-stat-label text-body-secondary">{% trans "Units this week" %}</div>
+        <div class="pstats-stat-value">{{ this_week.units|floatformat:"0g" }}</div>
+        <div class="pstats-stat-foot text-body-secondary">{% trans "last week" %}: {{ last_week.units|floatformat:"0g" }}</div>
+    </div>
+    <div class="pstats-stat-card bg-body-tertiary text-body">
+        <div class="pstats-stat-label text-body-secondary">{% blocktrans with weeks=week_count %}Est. ISK, {{ weeks }} weeks{% endblocktrans %}</div>
+        <div class="pstats-stat-value pstats-col-isk">{{ mining.isk|isk }}</div>
+        <div class="pstats-stat-foot text-body-secondary">{{ mining.units|floatformat:"0g" }} {% trans "units" %}</div>
+    </div>
+</div>
+
+{% if has_mining %}
+<div class="pstats-panel bg-body-tertiary text-body mb-3">
+    <div class="pstats-panel-title text-body-secondary">{% trans "Estimated ISK per week" %}</div>
+    <div class="pstats-chart-wrap"
+         data-unavailable="{% trans 'The chart library could not load (blocked or offline).' %}">
+        <canvas id="pstats-mining-chart" role="img" aria-label="{% trans 'Estimated ISK mined per week, by kind of ore' %}"></canvas>
+    </div>
+    {{ chart|json_script:"pstats-mining-data" }}
+</div>
+
+<div class="row g-3 mb-3">
+    <div class="col-lg-7">
+        <div class="pstats-panel bg-body-tertiary text-body h-100">
+            <div class="pstats-panel-title text-body-secondary">{% trans "By ore" %}</div>
+            <div class="pstats-table-scroll">
+            <table class="pstats-mini-table">
+                <thead>
+                    <tr class="text-body-secondary">
+                        <th>{% trans "Ore" %}</th>
+                        <th>{% trans "Kind" %}</th>
+                        <th class="text-end">{% trans "Units" %}</th>
+                        <th class="text-end">{% trans "Est. ISK" %}</th>
+                        <th class="text-end">{% trans "Days" %}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for ore in mining.ores %}
+                    <tr>
+                        <td>{{ ore.name }}</td>
+                        <td class="text-body-secondary">{{ kind_labels|get_item:ore.kind }}</td>
+                        <td class="pstats-amt">{{ ore.units|floatformat:"0g" }}</td>
+                        <td class="pstats-amt">{% if ore.priced %}{{ ore.isk|isk }}{% else %}<span class="text-body-secondary" title="{% trans 'No ESI price yet' %}">—</span>{% endif %}</td>
+                        <td class="pstats-amt">{{ ore.days }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-5">
+        <div class="pstats-panel bg-body-tertiary text-body h-100">
+            <div class="pstats-panel-title text-body-secondary">{% trans "By solar system" %}</div>
+            <div class="pstats-table-scroll">
+            <table class="pstats-mini-table">
+                <thead>
+                    <tr class="text-body-secondary">
+                        <th>{% trans "System" %}</th>
+                        <th class="text-end">{% trans "Units" %}</th>
+                        <th class="text-end">{% trans "Est. ISK" %}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for place in mining.systems %}
+                    <tr>
+                        <td>{{ place.name }}</td>
+                        <td class="pstats-amt">{{ place.units|floatformat:"0g" }}</td>
+                        <td class="pstats-amt">{{ place.isk|isk }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% if mining.unpriced %}
+<p class="text-body-secondary small">{% blocktrans with units=mining.unpriced|floatformat:"0g" %}{{ units }} units have no ESI price yet and count as 0 ISK.{% endblocktrans %}</p>
+{% endif %}
+{% elif not opted_out %}
+<div class="alert alert-info small py-2">
+    {% if any_connected %}
+    {% trans "Nothing mined in these weeks yet, or EVE hasn't updated the ledger. It's read about once an hour." %}
+    {% else %}
+    {% trans "Connect a character below to see your mining here and on the mining leaderboard." %}
+    {% endif %}
+</div>
+{% endif %}
+
+<div class="pstats-panel bg-body-tertiary text-body">
+    <div class="pstats-panel-title text-body-secondary">{% trans "Your characters" %}</div>
+    <p class="text-body-secondary small">
+        {% blocktrans trimmed %}
+        Pilot Stats reads each connected character's mining ledger about once an hour. EVE keeps 30 days of it,
+        so connecting brings in the last 30 days; from then on Pilot Stats keeps the history.
+        {% endblocktrans %}
+    </p>
+    <ul class="list-unstyled mb-3">
+        {% for row in characters %}
+        <li class="d-flex align-items-center gap-2 mb-1">
+            {% if row.connected %}<i class="fas fa-check text-success fa-fw" aria-hidden="true"></i>{% else %}<i class="fas fa-minus text-body-secondary fa-fw" aria-hidden="true"></i>{% endif %}
+            <span>{{ row.character.character_name }}</span>
+            <span class="small text-body-secondary">{% if row.connected %}{% trans "connected" %}{% else %}{% trans "not connected" %}{% endif %}</span>
+        </li>
+        {% endfor %}
+    </ul>
+    <a href="{% url 'pilotstats:connect_mining' %}" class="btn btn-primary btn-sm mb-3">
+        <i class="fas fa-link fa-fw"></i> {% trans "Connect a character's mining" %}
+    </a>
+    <form method="post" action="{% url 'pilotstats:mining_settings' %}" class="border-top pt-3">
+        {% csrf_token %}
+        <div class="form-check">
+            {{ settings_form.mining_opt_out }}
+            <label class="form-check-label" for="{{ settings_form.mining_opt_out.id_for_label }}">{{ settings_form.mining_opt_out.label }}</label>
+            <div class="form-text">{{ settings_form.mining_opt_out.help_text }}</div>
+        </div>
+        <button type="submit" class="btn btn-outline-secondary btn-sm mt-2">{% trans "Save" %}</button>
+    </form>
+</div>
+{% endblock %}
+
+{% block extra_javascript %}
+{{ block.super }}
+{% if has_mining %}
+{% include "bundles/chart-js.html" %}
+<script src="{% static 'pilotstats/js/mining_chart.js' %}" defer></script>
+{% endif %}
+{% endblock extra_javascript %}

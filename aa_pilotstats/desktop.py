@@ -47,7 +47,7 @@ from ninja import Router, Schema
 from ninja.errors import HttpError
 
 from . import __title__, __version__, compare, fleets, typenames
-from .app_settings import FLEET_SCOPE, WALLET_SCOPE
+from .app_settings import FLEET_SCOPE, MINING_SCOPE, WALLET_SCOPE
 from .leaderboard import SORT_FIELDS, SUM_FIELDS, cached_leaderboard_rows, group_rows, normalize_sort_key
 from .models import CombatLogUpload, Payout, TrackedFleet
 from .parsing import PARSE_VERSION
@@ -62,6 +62,8 @@ from .views import (
     _session_links,
     dashboard_summary,
     fleet_history_context,
+    mining_board_context,
+    my_mining_context,
     my_stats_context,
     own_character_names,
     save_privacy,
@@ -620,6 +622,93 @@ def _fleet_detail(fleet, user) -> dict:
         for row in cover.rows
     ]
     return body
+
+
+_MINING_KINDS = ("ore", "moon", "ice", "gas")
+
+
+def _mining_amounts(row) -> dict:
+    return {
+        "units": row["units"],
+        "isk": _plain(row["isk"]),
+        "by_kind": {kind: _plain(row[kind]) for kind in _MINING_KINDS},
+    }
+
+
+@router.get("mining", auth=_read)
+def mining_board(request, response: HttpResponse, range: str = "30d", sort: str = "isk", group: str = ""):
+    """The mining leaderboard. ``range`` 7d, 30d or all; ``sort`` isk, units, ore, moon, ice or gas;
+    ``group`` corporation or alliance. ISK is an estimate (units × ESI average price), as a decimal string."""
+    _no_store(response)
+    context = mining_board_context(range, sort, group)
+    body = {
+        "range": context["range_key"],
+        "sort": context["sort_key"],
+        "group": context["group"],
+        "prices_updated_at": _when(context["prices_updated_at"]),
+        "rows": [
+            {
+                "rank": index,
+                "label": row["label"],
+                "main": _character_brief(row["main"]),
+                "characters": [
+                    {"name": character["name"], "units": character["units"], "isk": _plain(character["isk"])}
+                    for character in row["characters"]
+                ],
+                "unpriced_units": row["unpriced"],
+                **_mining_amounts(row),
+            }
+            for index, row in enumerate(context["rows"], start=1)
+        ],
+    }
+    if context["groups"] is not None:
+        body["groups"] = [
+            {"id": group_row["key"], "label": group_row["label"], "known": group_row["known"],
+             "pilots": group_row["pilots"], **_mining_amounts(group_row)}
+            for group_row in context["groups"]
+        ]
+    return body
+
+
+@router.get("mining/me", auth=_read)
+def my_mining(request, response: HttpResponse):
+    """The token user's own mining (12 EVE weeks), their characters' mining connection, and the opt-out."""
+    _no_store(response)
+    context = my_mining_context(request.user)
+    data = context["mining"]
+    return {
+        "week_count": context["week_count"],
+        "units": data["units"],
+        "isk": _plain(data["isk"]),
+        "unpriced_units": data["unpriced"],
+        "prices_updated_at": _when(context["prices_updated_at"]),
+        "weeks": [
+            {"week": _plain(week["week"]), "units": week["units"], "isk": _plain(week["isk"]),
+             "by_kind": {kind: _plain(week[kind]) for kind in _MINING_KINDS}}
+            for week in data["weeks"]
+        ],
+        "ores": [
+            {"type_id": ore["type_id"], "name": ore["name"], "kind": ore["kind"], "units": ore["units"],
+             "isk": _plain(ore["isk"]) if ore["priced"] else None, "days": ore["days"]}
+            for ore in data["ores"]
+        ],
+        "systems": [
+            {"system_id": place["system_id"], "name": place["name"], "units": place["units"],
+             "isk": _plain(place["isk"])}
+            for place in data["systems"]
+        ],
+        "mining": {
+            "scope": MINING_SCOPE,
+            "opted_out": context["opted_out"],
+            "characters": [
+                {"character_id": row["character"].character_id, "name": row["character"].character_name,
+                 "connected": row["connected"]}
+                for row in context["characters"]
+            ],
+            "connect_path": reverse("pilotstats:connect_mining"),
+            "settings_path": reverse("pilotstats:my_mining"),
+        },
+    }
 
 
 DESKTOP_FLEETS_PER_PAGE = 50

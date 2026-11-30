@@ -38,3 +38,17 @@ class PrivacyForm(forms.Form):
 
 # Kept for imports from before the wallet checkbox existed.
 LiveFeedOptOutForm = PrivacyForm
+
+
+class MiningSettingsForm(forms.Form):
+    """One checkbox on My Mining. Unchecked (the default) reads the mining ledger when a token allows it."""
+
+    mining_opt_out = forms.BooleanField(
+        required=False,
+        label=_("Don't read my mining ledger"),
+        help_text=_(
+            "Stops reading your mining even if you granted the mining scope (for Pilot Stats or another "
+            "app), and deletes the mining already stored for your characters."
+        ),
+        widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
+    )

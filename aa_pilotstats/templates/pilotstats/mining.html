@@ -1,0 +1,137 @@
+{% extends 'pilotstats/base.html' %}
+{% load i18n pilotstats %}
+
+{% block pilotstats_content %}
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+    <h1 class="mb-0">{% trans "Mining" %}</h1>
+    <a href="{% url 'pilotstats:my_mining' %}" class="btn btn-primary btn-sm">
+        <i class="fas fa-gem fa-fw"></i> {% trans "My Mining" %}
+    </a>
+</div>
+<p class="text-body-secondary small">
+    {% blocktrans trimmed %}
+    Ore, moon ore, ice and gas mined by pilots who connected their mining ledger, by the day it was mined.
+    ISK is an estimate: units times ESI's average market price.
+    {% endblocktrans %}
+    {% if prices_updated_at %}{% blocktrans with ago=prices_updated_at|timesince %}Prices updated {{ ago }} ago.{% endblocktrans %}{% endif %}
+</p>
+
+<div class="btn-toolbar mb-3 gap-2 flex-wrap" role="toolbar">
+    <div class="btn-group btn-group-sm" role="group" aria-label="{% trans 'Group by' %}">
+        {% for key, text in group_choices %}
+        <a href="?range={{ range_key }}&sort={{ sort_key }}&group={{ key }}"
+           class="btn btn-outline-secondary {% if group == key %}active{% endif %}">{{ text }}</a>
+        {% endfor %}
+    </div>
+    <div class="btn-group btn-group-sm" role="group" aria-label="{% trans 'Range' %}">
+        {% for key, text in ranges %}
+        <a href="?range={{ key }}&sort={{ sort_key }}&group={{ group }}"
+           class="btn btn-outline-secondary {% if range_key == key %}active{% endif %}">{{ text }}</a>
+        {% endfor %}
+    </div>
+    {% if groups is None %}
+    <div class="btn-group btn-group-sm flex-wrap" role="group" aria-label="{% trans 'Sort by' %}">
+        <span class="btn btn-sm disabled text-body-secondary pstats-sort-label">{% trans "Sort" %}</span>
+        {% for key, text in sort_choices %}
+        <a href="?range={{ range_key }}&sort={{ key }}&group={{ group }}"
+           class="btn btn-outline-secondary {% if sort_key == key %}active{% endif %}">{{ text }}</a>
+        {% endfor %}
+    </div>
+    {% endif %}
+    <a class="btn btn-sm btn-outline-secondary ms-auto" href="?range={{ range_key }}&sort={{ sort_key }}&group={{ group }}&format=csv">
+        <i class="fas fa-file-csv"></i> {% trans "Download CSV" %}
+    </a>
+</div>
+
+<div class="card bg-body-tertiary text-body">
+    <div class="card-body">
+        {% if groups is not None %}
+        {% if groups %}
+        <div class="pstats-table-scroll">
+        <table class="table table-hover align-middle mb-0 pstats-mining-table">
+            <thead>
+                <tr>
+                    <th>{% if group == "alliance" %}{% trans "Alliance" %}{% else %}{% trans "Corporation" %}{% endif %}</th>
+                    <th class="text-end">{% trans "Pilots" %}</th>
+                    <th class="text-end">{% trans "Units" %}</th>
+                    <th class="text-end">{% trans "Est. ISK" %}</th>
+                    <th class="text-end pstats-col-sep">{{ kind_labels.ore }}</th>
+                    <th class="text-end">{{ kind_labels.moon }}</th>
+                    <th class="text-end">{{ kind_labels.ice }}</th>
+                    <th class="text-end">{{ kind_labels.gas }}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in groups %}
+                <tr>
+                    <td>{% if row.known %}{{ row.label }}{% else %}<span class="text-body-secondary" title="{% trans 'Pilots without a main character, and characters nobody on Auth owns' %}">{% if group == "alliance" %}{% trans "No alliance or unknown" %}{% else %}{% trans "Unknown" %}{% endif %}</span>{% endif %}</td>
+                    <td class="text-end pstats-num">{{ row.pilots }}</td>
+                    <td class="text-end pstats-num">{{ row.units|floatformat:"0g" }}</td>
+                    <td class="text-end pstats-num pstats-col-isk">{{ row.isk|isk }}</td>
+                    <td class="text-end pstats-num pstats-col-sep">{{ row.ore|isk }}</td>
+                    <td class="text-end pstats-num">{{ row.moon|isk }}</td>
+                    <td class="text-end pstats-num">{{ row.ice|isk }}</td>
+                    <td class="text-end pstats-num">{{ row.gas|isk }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        </div>
+        {% else %}
+        <p class="text-body-secondary mb-0">{% trans "No mining in this range yet." %}</p>
+        {% endif %}
+        {% elif rows %}
+        <div class="pstats-table-scroll">
+        <table class="table table-hover align-middle mb-0 pstats-mining-table">
+            <thead>
+                <tr>
+                    <th>{% trans "Pilot" %}</th>
+                    <th class="text-end">{% trans "Units" %}</th>
+                    <th class="text-end">{% trans "Est. ISK" %}</th>
+                    <th class="text-end pstats-col-sep">{{ kind_labels.ore }}</th>
+                    <th class="text-end">{{ kind_labels.moon }}</th>
+                    <th class="text-end">{{ kind_labels.ice }}</th>
+                    <th class="text-end">{{ kind_labels.gas }}</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in rows %}
+                <tr data-bs-toggle="collapse" data-bs-target=".pstats-mining-detail-{{ forloop.counter }}"
+                    aria-expanded="false" class="pstats-row-toggle">
+                    <td>
+                        <span class="pstats-rank {% if forloop.counter <= 3 %}rank-{{ forloop.counter }}{% endif %}">{{ forloop.counter }}</span>
+                        {{ row.label }}
+                        {% if row.characters|length > 1 %}
+                        <span class="badge bg-secondary-subtle text-secondary-emphasis">{{ row.characters|length }} {% trans "characters" %}</span>
+                        {% endif %}
+                    </td>
+                    <td class="text-end pstats-num">{{ row.units|floatformat:"0g" }}</td>
+                    <td class="text-end pstats-num pstats-col-isk">{{ row.isk|isk }}{% if row.unpriced %} <span class="text-body-secondary" title="{% trans 'Some of it has no ESI price yet' %}">*</span>{% endif %}</td>
+                    <td class="text-end pstats-num pstats-col-sep">{{ row.ore|isk }}</td>
+                    <td class="text-end pstats-num">{{ row.moon|isk }}</td>
+                    <td class="text-end pstats-num">{{ row.ice|isk }}</td>
+                    <td class="text-end pstats-num">{{ row.gas|isk }}</td>
+                    <td class="text-end"><i class="fas fa-chevron-down fa-xs text-body-secondary pstats-chevron"></i></td>
+                </tr>
+                {% for character in row.characters %}
+                <tr class="collapse pstats-detail pstats-mining-detail-{{ forloop.parentloop.counter }}">
+                    <td class="ps-5 text-body-secondary">{{ character.name }}</td>
+                    <td class="text-end pstats-num">{{ character.units|floatformat:"0g" }}</td>
+                    <td class="text-end pstats-num pstats-col-isk">{{ character.isk|isk }}</td>
+                    <td class="pstats-col-sep"></td><td></td><td></td><td></td><td></td>
+                </tr>
+                {% endfor %}
+                {% endfor %}
+            </tbody>
+        </table>
+        </div>
+        {% else %}
+        <p class="text-body-secondary mb-0">
+            {% trans "No mining in this range yet." %}
+            <a href="{% url 'pilotstats:my_mining' %}">{% trans "Connect your mining ledger" %}</a>.
+        </p>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

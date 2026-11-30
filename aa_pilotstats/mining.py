@@ -221,3 +221,184 @@ def store_system_names(entries) -> int:
 
 def system_names(system_ids) -> dict:
     return dict(SolarSystemName.objects.filter(system_id__in=set(system_ids)).values_list("system_id", "name"))
+
+
+# ---- Leaderboard and My Mining ---------------------------------------------------------
+
+RANGE_DAYS = {"7d": 7, "30d": 30}
+SORT_KEYS = ("isk", "units", KIND_ORE, KIND_MOON, KIND_ICE, KIND_GAS)
+MY_WEEKS = 12
+
+
+def _since(range_key, today=None):
+    today = today or timezone.now().date()
+    days = RANGE_DAYS.get(range_key)
+    return today - timedelta(days=days - 1) if days else None
+
+
+def _value(rows) -> tuple:
+    """Units, estimated ISK and ISK per kind for ``(type_id, quantity)`` rows."""
+    type_ids = {type_id for type_id, _quantity in rows}
+    price, kind = prices(type_ids), kinds(type_ids)
+    units, isk = 0, Decimal(0)
+    by_kind = dict.fromkeys(KINDS, Decimal(0))
+    unpriced = 0
+    for type_id, quantity in rows:
+        units += quantity
+        if type_id in price:
+            value = price[type_id] * quantity
+            isk += value
+            by_kind[kind[type_id]] += value
+        else:
+            unpriced += quantity
+    return units, isk, by_kind, unpriced
+
+
+def leaderboard(range_key="30d", sort_key="isk", today=None) -> list:
+    """Miners ranked for the range, one row per main (alts rolled up), like the combat leaderboard.
+
+    ``{key, label, main, characters: [{name, units, isk}], units, isk,
+    ore, moon, ice, gas, unknown, unpriced}``. Opted-out pilots aren't listed.
+    """
+    from .leaderboard import character_buckets
+
+    sort_key = sort_key if sort_key in SORT_KEYS else "isk"
+    rows = MiningDay.objects.exclude(
+        character__character_ownership__user_id__in=opted_out_user_ids(),
+    )
+    since = _since(range_key, today)
+    if since:
+        rows = rows.filter(day__gte=since)
+    per_character: dict = {}
+    for character_pk, type_id, quantity in rows.values_list("character_id", "type_id", "quantity"):
+        per_character.setdefault(character_pk, []).append((type_id, quantity))
+    if not per_character:
+        return []
+    buckets = character_buckets(per_character.keys())
+    names = dict(
+        MiningDay.objects.filter(character_id__in=per_character.keys())
+        .values_list("character_id", "character__character_name").distinct()
+    )
+    result: dict = {}
+    for character_pk, character_rows in per_character.items():
+        key, label, main, _user_id = buckets.get(character_pk, (f"char:{character_pk}", "", None, None))
+        units, isk, by_kind, unpriced = _value(character_rows)
+        row = result.setdefault(key, {
+            "key": key, "label": label, "main": main, "characters": [],
+            "units": 0, "isk": Decimal(0), "unpriced": 0, **dict.fromkeys(KINDS, Decimal(0)),
+        })
+        row["characters"].append({"name": names.get(character_pk, ""), "units": units, "isk": isk})
+        row["units"] += units
+        row["isk"] += isk
+        row["unpriced"] += unpriced
+        for kind_name in KINDS:
+            row[kind_name] += by_kind[kind_name]
+    ranked = sorted(result.values(), key=lambda row: (-row[sort_key], row["label"]))
+    for row in ranked:
+        row["characters"].sort(key=lambda character: -character["isk"])
+    return ranked
+
+
+def cached_leaderboard(range_key="30d", sort_key="isk") -> list:
+    """``leaderboard`` through Django's cache, cleared with the combat leaderboard's version."""
+    from .app_settings import LEADERBOARD_CACHE_SECONDS
+    from .leaderboard import cache_version
+
+    range_key = range_key if range_key in RANGE_DAYS else "all"
+    sort_key = sort_key if sort_key in SORT_KEYS else "isk"
+    if LEADERBOARD_CACHE_SECONDS <= 0:
+        return leaderboard(range_key, sort_key)
+
+    # Django
+    from django.core.cache import cache
+
+    key = f"pilotstats:mining-board:{cache_version()}:{range_key}:{sort_key}"
+    rows = cache.get(key)
+    if rows is None:
+        rows = leaderboard(range_key, sort_key)
+        cache.set(key, rows, timeout=LEADERBOARD_CACHE_SECONDS)
+    return rows
+
+
+def group_rows(rows, by="corporation") -> list:
+    """Leaderboard rows folded into one per corporation or alliance of the pilot's main, most ISK first."""
+    groups: dict = {}
+    for row in rows:
+        main = row.get("main")
+        key = getattr(main, f"{by}_id", None) or None
+        group = groups.setdefault(key, {
+            "key": key,
+            "label": getattr(main, f"{by}_name", "") if key else "",
+            "known": key is not None,
+            "pilots": 0, "units": 0, "isk": Decimal(0), **dict.fromkeys(KINDS, Decimal(0)),
+        })
+        group["pilots"] += 1
+        group["units"] += row["units"]
+        group["isk"] += row["isk"]
+        for kind_name in KINDS:
+            group[kind_name] += row[kind_name]
+    return sorted(groups.values(), key=lambda group: (not group["known"], -group["isk"], group["label"]))
+
+
+def my_mining(user, weeks=MY_WEEKS, now=None) -> dict:
+    """One pilot's mining over the last *weeks* EVE weeks: per week, per ore type and per solar system.
+
+    ``{weeks: [{week, units, isk, ore, moon, ice, gas, unknown}], ores: [...],
+    systems: [...], units, isk, unpriced}``, weeks oldest first.
+    """
+    from .trends import week_start
+
+    now = now or timezone.now()
+    first = week_start(now) - timedelta(weeks=weeks - 1)
+    character_pks = CharacterOwnership.objects.filter(user=user).values_list("character_id", flat=True)
+    rows = list(
+        MiningDay.objects.filter(character_id__in=character_pks, day__gte=first.date())
+        .values_list("day", "solar_system_id", "type_id", "quantity")
+    )
+    type_ids = {type_id for _day, _system, type_id, _quantity in rows}
+    price, kind = prices(type_ids), kinds(type_ids)
+    type_names = dict(TypeName.objects.filter(type_id__in=type_ids).values_list("type_id", "name"))
+    week_rows = {}
+    for index in range(weeks):
+        start = (first + timedelta(weeks=index)).date()
+        week_rows[start] = {"week": start, "units": 0, "isk": Decimal(0), **dict.fromkeys(KINDS, Decimal(0))}
+    ores: dict = {}
+    systems: dict = {}
+    total_units, total_isk, unpriced = 0, Decimal(0), 0
+    for day, system, type_id, quantity in rows:
+        value = price[type_id] * quantity if type_id in price else None
+        monday = day - timedelta(days=day.weekday())
+        week = week_rows.get(monday)
+        ore = ores.setdefault(type_id, {
+            "type_id": type_id, "name": type_names.get(type_id, f"Type {type_id}"), "kind": kind[type_id],
+            "units": 0, "isk": Decimal(0), "priced": type_id in price, "_days": set(),
+        })
+        place = systems.setdefault(system, {"system_id": system, "units": 0, "isk": Decimal(0)})
+        ore["units"] += quantity
+        ore["_days"].add(day)
+        place["units"] += quantity
+        total_units += quantity
+        if week is not None:
+            week["units"] += quantity
+        if value is None:
+            unpriced += quantity
+            continue
+        ore["isk"] += value
+        place["isk"] += value
+        total_isk += value
+        if week is not None:
+            week["isk"] += value
+            week[kind[type_id]] += value
+    for ore in ores.values():
+        ore["days"] = len(ore.pop("_days"))
+    system_name = system_names(systems.keys())
+    for place in systems.values():
+        place["name"] = system_name.get(place["system_id"], str(place["system_id"]))
+    return {
+        "weeks": list(week_rows.values()),
+        "ores": sorted(ores.values(), key=lambda ore: (-ore["isk"], -ore["units"], ore["name"])),
+        "systems": sorted(systems.values(), key=lambda place: (-place["isk"], -place["units"], place["name"])),
+        "units": total_units,
+        "isk": total_isk,
+        "unpriced": unpriced,
+    }
