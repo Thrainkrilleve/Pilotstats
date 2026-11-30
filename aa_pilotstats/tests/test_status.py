@@ -36,7 +36,7 @@ from ..parsing import PARSE_VERSION
 TASKS = "aa_pilotstats.tasks."
 FULL_SCHEDULE = {
     name: {"task": TASKS + name, "schedule": 60}
-    for name in ("pull_all_wallet_journals", "drain_r2z2", "poll_tracked_fleets",
+    for name in ("pull_all_wallet_journals", "pull_all_mining_ledgers", "drain_r2z2", "poll_tracked_fleets",
                  "purge_old_data", "post_discord_daily")
 }
 
@@ -147,7 +147,7 @@ class StatusCheckTests(TestCase):
         for name, _every, _aliases in status.SCHEDULED:
             self.run_ok(name)
         found = status.checks()
-        self.assertEqual({check.level for check in found[:5]}, {"ok"})
+        self.assertEqual({check.level for check in found if check.task}, {"ok"})
 
     def test_scheduled_but_never_ran_warns(self):
         self.assertEqual(check_named(status.checks(), "drain_r2z2").level, "warning")

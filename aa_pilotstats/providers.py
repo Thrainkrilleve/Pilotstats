@@ -8,7 +8,8 @@ response cache, and ESI's rate-limit buckets. Works with django-esi 9.x and
 10.x; only the API common to both is used (no ``last_modified``).
 
 Only these routes are called. In particular no wallet balance or wallet
-transactions, which the same wallet scope would allow.
+transactions, which the same wallet scope would allow. Mining uses the
+character mining ledger, public market prices, and names for solar systems.
 """
 
 from esi.openapi_clients import ESIClientProvider
@@ -25,6 +26,9 @@ esi = ESIClientProvider(
         "GetCharactersCharacterIdWalletJournal",
         "GetCharactersCharacterIdFleet",
         "GetFleetsFleetIdMembers",
+        "GetCharactersCharacterIdMining",
+        "GetMarketsPrices",
+        "PostUniverseNames",
     ],
 )
 
@@ -48,3 +52,26 @@ def fleet_members(fleet_id: int, token):
     return esi.client.Fleets.GetFleetsFleetIdMembers(
         fleet_id=fleet_id, token=token,
     ).result(use_etag=False)
+
+
+def mining_ledger(character_id: int, token):
+    """All pages of the character's mining ledger (30 days).
+
+    No ETag: django-esi shares ETags between apps, so after another app
+    (corptools, say) read the same ledger with the same token, an ETag
+    request answers 304 and Pilot Stats would never see the 30 days it
+    hasn't stored yet. The ledger is small and read hourly.
+    """
+    return esi.client.Industry.GetCharactersCharacterIdMining(
+        character_id=character_id, token=token,
+    ).results(use_etag=False)
+
+
+def market_prices():
+    """ESI's average and adjusted price for every market type (public)."""
+    return esi.client.Market.GetMarketsPrices().result(use_etag=False)
+
+
+def universe_names(ids):
+    """Names for EVE ids (here: solar systems). Public; at most 1000 ids a call."""
+    return esi.client.Universe.PostUniverseNames(body=list(ids)).result(use_etag=False)

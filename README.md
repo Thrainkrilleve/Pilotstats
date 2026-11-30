@@ -81,6 +81,10 @@ A note on naming: the installable/importable package is `aa_pilotstats` (distrib
        "task": "aa_pilotstats.tasks.pull_all_wallet_journals",
        "schedule": crontab(minute="7"),  # hourly; ESI caches the journal for an hour
    }
+   CELERYBEAT_SCHEDULE["pilotstats_pull_mining_ledgers"] = {
+       "task": "aa_pilotstats.tasks.pull_all_mining_ledgers",
+       "schedule": crontab(minute="37"),  # hourly; mining ledger, and ore prices once a day
+   }
    CELERYBEAT_SCHEDULE["pilotstats_drain_r2z2"] = {
        "task": "aa_pilotstats.tasks.drain_r2z2",
        "schedule": crontab(minute="*"),  # zKill killmails, every minute

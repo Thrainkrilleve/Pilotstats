@@ -19,7 +19,7 @@ from django.db.models import Max
 from django.utils import timezone
 from django.utils.timesince import timesince
 
-from . import typenames, zkill
+from . import mining, typenames, zkill
 from .app_settings import SESSION_RETENTION_DAYS, ZKILL_AUTO_STATES
 from .models import (
     CombatLogUpload,
@@ -28,6 +28,7 @@ from .models import (
     FleetMember,
     Killmail,
     KillmailParticipant,
+    MiningDay,
     NpcKillDaily,
     Payout,
     R2Z2State,
@@ -42,6 +43,7 @@ TASK_MODULE = "aa_pilotstats.tasks"
 # count as scheduling them (purge_old_data's pre-v0.3.0 name).
 SCHEDULED = (
     ("pull_all_wallet_journals", timedelta(hours=1), ()),
+    ("pull_all_mining_ledgers", timedelta(hours=1), ()),
     ("drain_r2z2", timedelta(minutes=1), ()),
     ("poll_tracked_fleets", timedelta(minutes=1), ()),
     ("purge_old_data", timedelta(days=1), ("purge_old_payouts",)),
@@ -98,11 +100,16 @@ def _task_checks(now) -> list:
     runs = {run.name: run for run in TaskRun.objects.all()}
     beat_runs = any(run.last_started for run in runs.values())
     discord_on = DiscordSettings.objects.filter(enabled=True).exists()
+    mining_on = bool(mining.character_ids())
     checks = []
     for name, every, _aliases in SCHEDULED:
         if name in unscheduled:
-            # Without the Discord feed turned on, its task has nothing to do.
-            level = "info" if name == "post_discord_daily" and not discord_on else "warning"
+            # Without the Discord feed turned on, or nobody's mining ledger to
+            # read, the task has nothing to do.
+            idle = (name == "post_discord_daily" and not discord_on) or (
+                name == "pull_all_mining_ledgers" and not mining_on
+            )
+            level = "info" if idle else "warning"
             checks.append(Check(name, level, "Not scheduled", "Add it to CELERYBEAT_SCHEDULE (see the README)."))
             continue
         run = runs.get(name)
@@ -160,6 +167,18 @@ def _wallet_check(now) -> Check:
     if not characters:
         return Check("Wallets", "info", "No pilot has connected a wallet")
     return Check("Wallets", "ok", f"{characters} character(s) connected", f"Newest payout line {_ago(newest, now)}.")
+
+
+def _mining_check(now) -> Check:
+    characters = len(mining.character_ids())
+    if not characters:
+        return Check("Mining", "info", "No pilot has connected a mining ledger")
+    newest = MiningDay.objects.aggregate(newest=Max("day"))["newest"]
+    priced_at = mining.prices_updated_at()
+    detail = f"Newest mining day {newest.isoformat() if newest else 'none yet'}. "
+    detail += f"Ore prices from ESI, fetched {_ago(priced_at, now)}." if priced_at else "No ore prices yet."
+    level = "warning" if priced_at and now - priced_at > timedelta(days=3) else "ok"
+    return Check("Mining", level, f"{characters} character(s) connected", detail)
 
 
 def _fleet_check(now) -> Check:
@@ -221,6 +240,7 @@ def checks(now=None) -> list:
         *_task_checks(now),
         _zkill_check(now),
         _wallet_check(now),
+        _mining_check(now),
         _fleet_check(now),
         _discord_check(now),
         _type_name_check(now),

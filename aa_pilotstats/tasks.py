@@ -2,6 +2,7 @@
 Celery tasks. Schedule them in local.py (see the README):
 
     pull_all_wallet_journals   hourly    ESI wallet journal → payouts, rat counts
+    pull_all_mining_ledgers    hourly    ESI mining ledger → mining per day; ore prices daily
     drain_r2z2                 1 min     zKill R2Z2 → killmails
     poll_tracked_fleets        1 min     ESI fleet roster for tracked fleets
     purge_old_data             daily     drop itemized payouts (and, if set, old sessions) past retention
@@ -39,8 +40,9 @@ from esi.exceptions import (
 )
 from esi.models import Token
 
-from . import discord, fleets, payouts, providers, typenames, zkill
+from . import discord, fleets, mining, payouts, providers, typenames, zkill
 from .app_settings import (
+    MINING_SCOPE,
     PAYOUT_RETENTION_DAYS,
     R2Z2_MAX_PER_RUN,
     R2Z2_REQUEST_INTERVAL,
@@ -56,6 +58,7 @@ from .models import (
     DiscordPost,
     Killmail,
     KillmailParticipant,
+    MiningDay,
     NpcKillDaily,
     Payout,
     R2Z2State,
@@ -136,6 +139,79 @@ def pull_wallet_journal(self, character_id: int):
     # Every successful pull, even with nothing new: a session uploaded since
     # the last pull, or a wallet connected for the first time, gets its ISK.
     payouts.match_sessions(character)
+
+
+# ---- Mining ledger -----------------------------------------------------------------
+
+
+@shared_task
+@record_run
+def pull_all_mining_ledgers():
+    """Hourly: queue a ledger pull per connected character, and refresh ore prices about once a day."""
+    if mining.prices_stale():
+        refresh_ore_prices()
+    for index, character_id in enumerate(mining.character_ids()):
+        pull_mining_ledger.apply_async(
+            args=[character_id], countdown=index * WALLET_STAGGER_SECONDS,
+        )
+
+
+def refresh_ore_prices():
+    try:
+        mining.store_prices(providers.market_prices())
+    except (HTTPClientError, HTTPServerError, ESIBucketLimitException, ESIErrorLimitException) as exc:
+        logger.warning("Market prices unavailable; ore values keep the last prices")
+        note_error("pull_all_mining_ledgers", exc)
+
+
+@shared_task(bind=True, max_retries=3)
+def pull_mining_ledger(self, character_id: int):
+    character = EveCharacter.objects.filter(character_id=character_id).first()
+    if character is None:
+        return
+    ownership = CharacterOwnership.objects.filter(character=character).select_related("user").first()
+    if ownership is None or ownership.user_id in mining.opted_out_user_ids():
+        return
+    token = Token.get_token(character_id, [MINING_SCOPE])
+    if not token or token.user_id != ownership.user_id:
+        return
+    try:
+        entries = providers.mining_ledger(character_id, token)
+    except HTTPNotModified:
+        return
+    except (ESIBucketLimitException, ESIErrorLimitException) as exc:
+        wait = int(getattr(exc, "reset", 0) or 60)
+        raise self.retry(exc=exc, countdown=max(wait, 60))
+    except HTTPServerError as exc:
+        raise self.retry(exc=exc, countdown=300)
+    except HTTPClientError as exc:
+        logger.warning("Mining ledger for %s refused: %s", character_id, exc)
+        return
+    except ValueError:
+        logger.warning("Mining ledger for %s didn't validate; skipped", character_id, exc_info=True)
+        return
+    mining.store_ledger(character, entries)
+    # Every successful pull, even with nothing new, so a name lookup that
+    # failed last time gets another go.
+    rows = MiningDay.objects.filter(character=character)
+    unnamed = typenames.missing(rows.values_list("type_id", flat=True).distinct())
+    if unnamed:
+        resolve_type_names.delay(unnamed)
+    systems = mining.missing_system_names(rows.values_list("solar_system_id", flat=True).distinct())
+    if systems:
+        resolve_system_names.delay(systems)
+
+
+@shared_task
+def resolve_system_names(system_ids):
+    """Look up solar system names for the mining pages (ESI, at most 1000 a call)."""
+    system_ids = mining.missing_system_names(system_ids)
+    for start in range(0, len(system_ids), 1000):
+        try:
+            mining.store_system_names(providers.universe_names(system_ids[start:start + 1000]))
+        except (HTTPClientError, HTTPServerError, ESIBucketLimitException, ESIErrorLimitException):
+            logger.warning("Solar system names unavailable; they show as ids for now", exc_info=True)
+            return
 
 
 @shared_task

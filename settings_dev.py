@@ -167,6 +167,9 @@ CELERYBEAT_SCHEDULE = {
     "pilotstats_pull_wallet_journals": {
         "task": "aa_pilotstats.tasks.pull_all_wallet_journals", "schedule": crontab(minute="7"),
     },
+    "pilotstats_pull_mining_ledgers": {
+        "task": "aa_pilotstats.tasks.pull_all_mining_ledgers", "schedule": crontab(minute="37"),
+    },
     "pilotstats_drain_r2z2": {"task": "aa_pilotstats.tasks.drain_r2z2", "schedule": crontab(minute="*")},
     "pilotstats_poll_tracked_fleets": {
         "task": "aa_pilotstats.tasks.poll_tracked_fleets", "schedule": crontab(minute="*"),
