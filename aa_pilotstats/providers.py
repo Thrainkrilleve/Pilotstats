@@ -55,10 +55,16 @@ def fleet_members(fleet_id: int, token):
 
 
 def mining_ledger(character_id: int, token):
-    """All pages of the character's mining ledger (30 days). Raises HTTPNotModified when unchanged."""
+    """All pages of the character's mining ledger (30 days).
+
+    No ETag: django-esi shares ETags between apps, so after another app
+    (corptools, say) read the same ledger with the same token, an ETag
+    request answers 304 and Pilot Stats would never see the 30 days it
+    hasn't stored yet. The ledger is small and read hourly.
+    """
     return esi.client.Industry.GetCharactersCharacterIdMining(
         character_id=character_id, token=token,
-    ).results(use_etag=True)
+    ).results(use_etag=False)
 
 
 def market_prices():
