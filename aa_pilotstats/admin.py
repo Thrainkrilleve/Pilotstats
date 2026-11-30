@@ -13,7 +13,9 @@ from .models import (
     FleetMember,
     Killmail,
     KillmailParticipant,
+    MiningDay,
     NpcKillDaily,
+    OrePrice,
     Payout,
     PayoutDaily,
     PilotSettings,
@@ -52,8 +54,8 @@ class CombatLogUploadAdmin(admin.ModelAdmin):
 
 @admin.register(PilotSettings)
 class PilotSettingsAdmin(admin.ModelAdmin):
-    list_display = ("user", "hide_from_live_feed", "wallet_opt_out")
-    list_filter = ("hide_from_live_feed", "wallet_opt_out")
+    list_display = ("user", "hide_from_live_feed", "wallet_opt_out", "mining_opt_out")
+    list_filter = ("hide_from_live_feed", "wallet_opt_out", "mining_opt_out")
     search_fields = ("user__username",)
 
 
@@ -78,6 +80,18 @@ class NpcKillDailyAdmin(ReadOnlyAdmin):
     list_display = ("character", "day", "npc_type_id", "count")
     search_fields = ("character__character_name",)
     date_hierarchy = "day"
+
+
+@admin.register(MiningDay)
+class MiningDayAdmin(ReadOnlyAdmin):
+    list_display = ("character", "day", "solar_system_id", "type_id", "quantity")
+    search_fields = ("character__character_name",)
+    date_hierarchy = "day"
+
+
+@admin.register(OrePrice)
+class OrePriceAdmin(ReadOnlyAdmin):
+    list_display = ("type_id", "average_price", "adjusted_price", "fetched_at")
 
 
 class KillmailParticipantInline(admin.TabularInline):

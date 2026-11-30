@@ -24,16 +24,17 @@ def connect():
         CombatLogUpload,
         Killmail,
         KillmailParticipant,
+        MiningDay,
         NpcKillDaily,
         PayoutDaily,
         PilotSettings,
     )
 
-    # Sessions, payouts, rat counts and killmails are the numbers; ownership
+    # Sessions, payouts, rat counts, killmails and mining are the numbers; ownership
     # and profiles (the main character) decide whose row they land in;
     # PilotSettings holds the wallet opt-out.
     for model in (
-        CombatLogUpload, PayoutDaily, NpcKillDaily, Killmail, KillmailParticipant,
+        CombatLogUpload, PayoutDaily, NpcKillDaily, Killmail, KillmailParticipant, MiningDay,
         PilotSettings, CharacterOwnership, UserProfile,
     ):
         name = f"{model._meta.label_lower}"

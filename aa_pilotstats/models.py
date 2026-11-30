@@ -289,7 +289,7 @@ class CombatLogUpload(models.Model):
 class PilotSettings(models.Model):
     """
     Per-user preferences. A missing row means the defaults (visible, wallet
-    read when a token allows it).
+    and mining ledger read when a token allows it).
     """
 
     user = models.OneToOneField(
@@ -309,6 +309,15 @@ class PilotSettings(models.Model):
         help_text=_(
             "Never read this user's wallet journal, even with a token that allows it. "
             "Turning it on also deletes the payouts and rat counts already stored."
+        ),
+    )
+
+    mining_opt_out = models.BooleanField(
+        _("don't read my mining ledger"),
+        default=False,
+        help_text=_(
+            "Never read this user's mining ledger, even with a token that allows it. "
+            "Turning it on also deletes the mining already stored."
         ),
     )
 
@@ -429,6 +438,75 @@ class NpcKillDaily(models.Model):
 
     def __str__(self) -> str:
         return f"{self.character_id} {self.day} {self.npc_type_id} x{self.count}"
+
+
+# ---------------------------------------------------------------------------
+# Mining (ESI mining ledger)
+# ---------------------------------------------------------------------------
+
+
+class MiningDay(models.Model):
+    """Per character, day (UTC), solar system and ore type: units mined, from the ESI mining ledger.
+
+    ESI covers the last 30 days and today's numbers grow during the day, so
+    each pull overwrites the quantity. Rows stay after ESI stops reporting
+    their day, so the history outlasts ESI's 30 days.
+    """
+
+    character = models.ForeignKey(
+        EveCharacter, on_delete=models.CASCADE, related_name="pilotstats_mining_days",
+    )
+    day = models.DateField()
+    solar_system_id = models.PositiveIntegerField()
+    type_id = models.PositiveIntegerField()
+    quantity = models.PositiveBigIntegerField(default=0)
+
+    class Meta:
+        verbose_name = _("daily mining")
+        verbose_name_plural = _("daily mining")
+        constraints = [
+            models.UniqueConstraint(
+                fields=["character", "day", "solar_system_id", "type_id"], name="pilotstats_miningday_unique",
+            ),
+        ]
+        indexes = [models.Index(fields=["day"], name="pilotstats_miningday_day")]
+
+    def __str__(self) -> str:
+        return f"{self.character_id} {self.day} {self.type_id} x{self.quantity}"
+
+
+class OrePrice(models.Model):
+    """ESI's market price for a type Pilot Stats has seen mined (``GET /markets/prices``).
+
+    ``average_price`` values the ore. Either price may be missing; a row with
+    no price still records that the type was looked up.
+    """
+
+    type_id = models.PositiveIntegerField(primary_key=True)
+    average_price = models.DecimalField(max_digits=20, decimal_places=2, null=True, blank=True)
+    adjusted_price = models.DecimalField(max_digits=20, decimal_places=2, null=True, blank=True)
+    fetched_at = models.DateTimeField()
+
+    class Meta:
+        verbose_name = _("ore price")
+        verbose_name_plural = _("ore prices")
+
+    def __str__(self) -> str:
+        return f"{self.type_id}: {self.average_price}"
+
+
+class SolarSystemName(models.Model):
+    """Cached solar system name (ESI ``POST /universe/names``), for the mining pages."""
+
+    system_id = models.PositiveIntegerField(primary_key=True)
+    name = models.CharField(max_length=100)
+
+    class Meta:
+        verbose_name = _("solar system name")
+        verbose_name_plural = _("solar system names")
+
+    def __str__(self) -> str:
+        return f"{self.name} ({self.system_id})"
 
 
 # ---------------------------------------------------------------------------

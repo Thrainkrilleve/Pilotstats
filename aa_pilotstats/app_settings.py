@@ -26,6 +26,7 @@ ESI_COMPATIBILITY_DATE = getattr(settings, "PILOTSTATS_ESI_COMPATIBILITY_DATE", 
 
 WALLET_SCOPE = "esi-wallet.read_character_wallet.v1"
 FLEET_SCOPE = "esi-fleets.read_fleet.v1"
+MINING_SCOPE = "esi-industry.read_character_mining.v1"
 
 # Itemized payout lines are kept a little longer than the journal's 30-day
 # window so a journal id is never seen twice; daily totals are kept forever.
