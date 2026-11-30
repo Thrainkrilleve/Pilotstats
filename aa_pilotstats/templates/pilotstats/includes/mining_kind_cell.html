@@ -1,0 +1,1 @@
+{% load i18n pilotstats %}{% if not units %}<span class="text-body-secondary">—</span>{% elif isk %}{{ isk|isk }}{% else %}<span class="text-body-secondary" title="{% trans 'No ESI price yet' %}">{{ units|floatformat:"0g" }} {% trans "units" %}</span>{% endif %}

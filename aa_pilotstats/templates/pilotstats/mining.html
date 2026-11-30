@@ -29,7 +29,7 @@
            class="btn btn-outline-secondary {% if range_key == key %}active{% endif %}">{{ text }}</a>
         {% endfor %}
     </div>
-    {% if groups is None %}
+    {% if not group %}
     <div class="btn-group btn-group-sm flex-wrap" role="group" aria-label="{% trans 'Sort by' %}">
         <span class="btn btn-sm disabled text-body-secondary pstats-sort-label">{% trans "Sort" %}</span>
         {% for key, text in sort_choices %}
@@ -68,10 +68,38 @@
                     <td class="text-end pstats-num">{{ row.pilots }}</td>
                     <td class="text-end pstats-num">{{ row.units|floatformat:"0g" }}</td>
                     <td class="text-end pstats-num pstats-col-isk">{{ row.isk|isk }}</td>
-                    <td class="text-end pstats-num pstats-col-sep">{{ row.ore|isk }}</td>
-                    <td class="text-end pstats-num">{{ row.moon|isk }}</td>
-                    <td class="text-end pstats-num">{{ row.ice|isk }}</td>
-                    <td class="text-end pstats-num">{{ row.gas|isk }}</td>
+                    {% include "pilotstats/includes/mining_kind_cells.html" %}
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        </div>
+        {% else %}
+        <p class="text-body-secondary mb-0">{% trans "No mining in this range yet." %}</p>
+        {% endif %}
+        {% elif ores is not None %}
+        {% if ores %}
+        <div class="pstats-table-scroll">
+        <table class="table table-hover align-middle mb-0 pstats-mining-table">
+            <thead>
+                <tr>
+                    <th>{% trans "Ore" %}</th>
+                    <th>{% trans "Kind" %}</th>
+                    <th class="text-end">{% trans "Pilots" %}</th>
+                    <th class="text-end">{% trans "Units" %}</th>
+                    <th class="text-end">{% trans "Share of units" %}</th>
+                    <th class="text-end">{% trans "Est. ISK" %}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for ore in ores %}
+                <tr>
+                    <td>{{ ore.name }}</td>
+                    <td class="text-body-secondary">{{ kind_labels|get_item:ore.kind }}</td>
+                    <td class="text-end pstats-num">{{ ore.pilots }}</td>
+                    <td class="text-end pstats-num">{{ ore.units|floatformat:"0g" }}</td>
+                    <td class="text-end pstats-num">{{ ore.share|floatformat:1 }}%</td>
+                    <td class="text-end pstats-num pstats-col-isk">{% if ore.priced %}{{ ore.isk|isk }}{% else %}<span class="text-body-secondary" title="{% trans 'No ESI price yet' %}">—</span>{% endif %}</td>
                 </tr>
                 {% endfor %}
             </tbody>
@@ -105,14 +133,28 @@
                         {% if row.characters|length > 1 %}
                         <span class="badge bg-secondary-subtle text-secondary-emphasis">{{ row.characters|length }} {% trans "characters" %}</span>
                         {% endif %}
+                        <div class="small text-body-secondary pstats-mining-ores">
+                            {% for ore in row.ores|slice:":3" %}{{ ore.name }}{% if not forloop.last %} · {% endif %}{% endfor %}{% if row.ores|length > 3 %} · {% blocktrans count more=row.ores|length|add:"-3" %}+{{ more }} more{% plural %}+{{ more }} more{% endblocktrans %}{% endif %}
+                        </div>
                     </td>
                     <td class="text-end pstats-num">{{ row.units|floatformat:"0g" }}</td>
                     <td class="text-end pstats-num pstats-col-isk">{{ row.isk|isk }}{% if row.unpriced %} <span class="text-body-secondary" title="{% trans 'Some of it has no ESI price yet' %}">*</span>{% endif %}</td>
-                    <td class="text-end pstats-num pstats-col-sep">{{ row.ore|isk }}</td>
-                    <td class="text-end pstats-num">{{ row.moon|isk }}</td>
-                    <td class="text-end pstats-num">{{ row.ice|isk }}</td>
-                    <td class="text-end pstats-num">{{ row.gas|isk }}</td>
+                    {% include "pilotstats/includes/mining_kind_cells.html" %}
                     <td class="text-end"><i class="fas fa-chevron-down fa-xs text-body-secondary pstats-chevron"></i></td>
+                </tr>
+                <tr class="collapse pstats-detail pstats-mining-detail-{{ forloop.counter }}">
+                    <td colspan="8" class="ps-5 pstats-detail-heading text-body-secondary">{% trans "Ores" %}</td>
+                </tr>
+                {% for ore in row.ores %}
+                <tr class="collapse pstats-detail pstats-mining-detail-{{ forloop.parentloop.counter }}">
+                    <td class="ps-5">{{ ore.name }} <span class="small text-body-secondary">{{ kind_labels|get_item:ore.kind }}</span></td>
+                    <td class="text-end pstats-num">{{ ore.units|floatformat:"0g" }}</td>
+                    <td class="text-end pstats-num pstats-col-isk">{% if ore.priced %}{{ ore.isk|isk }}{% else %}<span class="text-body-secondary" title="{% trans 'No ESI price yet' %}">—</span>{% endif %}</td>
+                    <td class="pstats-col-sep"></td><td></td><td></td><td></td><td></td>
+                </tr>
+                {% endfor %}
+                <tr class="collapse pstats-detail pstats-mining-detail-{{ forloop.counter }}">
+                    <td colspan="8" class="ps-5 pstats-detail-heading text-body-secondary">{% trans "Characters" %}</td>
                 </tr>
                 {% for character in row.characters %}
                 <tr class="collapse pstats-detail pstats-mining-detail-{{ forloop.parentloop.counter }}">

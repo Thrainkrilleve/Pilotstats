@@ -74,6 +74,13 @@ class LeaderboardTests(MiningTestCase):
         self.assertEqual((miner["units"], miner["isk"], miner["ore"], miner["moon"]),
                          (1057, Decimal("15000"), Decimal("10000"), Decimal("5000")))
         self.assertEqual(miner["unpriced"], 7)
+        self.assertEqual((miner["ore_units"], miner["moon_units"], miner["ice_units"], miner["gas_units"]),
+                         (1000, 50, 7, 0))
+        self.assertEqual(
+            [(ore["name"], ore["units"], ore["isk"], ore["priced"]) for ore in miner["ores"]],
+            [("Example Veldspar", 1000, Decimal("10000"), True), ("Example Moon Ore", 50, Decimal("5000"), True),
+             ("Example Ice", 7, Decimal("0"), False)],
+        )
         self.assertEqual({character["name"] for character in miner["characters"]},
                          {"Example Miner", "Example Miner Alt"})
 
@@ -97,6 +104,20 @@ class LeaderboardTests(MiningTestCase):
         by_alliance = mining.group_rows(rows, "alliance")
         self.assertEqual([(group["known"], group["isk"]) for group in by_alliance],
                          [(True, Decimal("10000")), (False, Decimal("10000"))])
+
+    def test_ore_rows_fold_pilots_into_ore_types(self):
+        today = timezone.now().date()
+        self.mined(self.main, today, 1000)
+        self.mined(self.alt, today, 500)                       # same pilot: one pilot, 1,500 units
+        self.mined(self.alt, today, 50, MOON_ORE)
+        self.mined(self.other, today, 2450)
+        ores = mining.ore_rows(mining.leaderboard("all"))
+        self.assertEqual(
+            [(ore["name"], ore["kind"], ore["pilots"], ore["units"], ore["isk"], ore["share"]) for ore in ores],
+            [("Example Veldspar", mining.KIND_ORE, 2, 3950, Decimal("39500"), 98.8),
+             ("Example Moon Ore", mining.KIND_MOON, 1, 50, Decimal("5000"), 1.2)],
+        )
+        self.assertEqual(mining.ore_rows([]), [])
 
 
 class MyMiningTests(MiningTestCase):
@@ -130,6 +151,34 @@ class PageTests(MiningTestCase):
         rows = list(csv.reader(io.StringIO(response.content.decode())))
         self.assertEqual(rows[0][:3], ["Pilot", "Units", "Estimated ISK"])
         self.assertEqual(rows[1][:3], ["Example Miner", "1000", "10000.00"])
+
+    def test_leaderboard_shows_ores_and_unpriced_kinds_as_units(self):
+        today = timezone.now().date()
+        self.mined(self.main, today, 1000)
+        self.mined(self.main, today, 2500, ICE)  # no price
+        page = self.client.get(reverse("pilotstats:mining"))
+        self.assertContains(page, "Example Veldspar · Example Ice")  # under the pilot's name
+        self.assertContains(page, "2,500 units")                      # the Ice column, not "0 ISK"
+        self.assertContains(page, '<td class="ps-5">Example Ice', html=False)  # the expanded ore rows
+
+    def test_ores_view_and_csv(self):
+        today = timezone.now().date()
+        self.mined(self.main, today, 1000)
+        self.mined(self.other, today, 7, ICE)
+        page = self.client.get(reverse("pilotstats:mining"), {"group": "ore", "range": "7d"})
+        self.assertEqual([ore["name"] for ore in page.context["ores"]], ["Example Veldspar", "Example Ice"])
+        self.assertIsNone(page.context["groups"])
+        self.assertContains(page, "Share of units")
+        self.assertNotContains(page, 'aria-label="Sort by"')
+        response = self.client.get(reverse("pilotstats:mining"), {"group": "ore", "format": "csv"})
+        rows = list(csv.reader(io.StringIO(response.content.decode())))
+        self.assertEqual(rows[0][:6], ["Ore", "Type ID", "Kind", "Pilots", "Units", "Estimated ISK"])
+        self.assertEqual(rows[1][:6], ["Example Veldspar", str(VELDSPAR), "Ore", "1", "1000", "10000.00"])
+        self.assertEqual(rows[2][5], "")  # no price: empty, not 0
+        pilots = list(csv.reader(io.StringIO(
+            self.client.get(reverse("pilotstats:mining"), {"format": "csv"}).content.decode())))
+        self.assertEqual(pilots[0][-1], "Ores")
+        self.assertIn("Example Veldspar 1000", pilots[1][-1] + pilots[2][-1])
 
     def test_empty_leaderboard(self):
         self.assertContains(self.client.get(reverse("pilotstats:mining")), "No mining in this range yet.")
@@ -209,8 +258,15 @@ class DesktopMiningTests(DesktopApiTestCase):
         body = board.json()
         self.assertEqual((body["range"], body["rows"][0]["units"], body["rows"][0]["isk"]), ("7d", 100, "1000.00"))
         self.assertNotIn("groups", body)
+        self.assertEqual(body["rows"][0]["ores"],
+                         [{"type_id": VELDSPAR, "name": "Example Veldspar", "kind": "ore", "units": 100,
+                           "isk": "1000.00"}])
+        self.assertEqual(body["rows"][0]["units_by_kind"], {"ore": 100, "moon": 0, "ice": 0, "gas": 0})
         grouped = self.api.get(f"{BASE}/mining?group=alliance", HTTP_AUTHORIZATION=f"Bearer {token}").json()
         self.assertIn("groups", grouped)
+        by_ore = self.api.get(f"{BASE}/mining?group=ore", HTTP_AUTHORIZATION=f"Bearer {token}").json()
+        self.assertEqual((by_ore["ores"][0]["name"], by_ore["ores"][0]["pilots"], by_ore["ores"][0]["share"]),
+                         ("Example Veldspar", 1, 100.0))
         me = self.api.get(f"{BASE}/mining/me", HTTP_AUTHORIZATION=f"Bearer {token}")
         self.assertEqual(me["Cache-Control"], "no-store")
         data = me.json()

@@ -195,6 +195,14 @@
 .pstats-mining-mini th + th, .pstats-mining-mini td + td { padding-left: 1rem; }
 .pstats-mining-mini th.text-end { text-align: right; }
 .pstats-mining-mini td.pstats-amt { white-space: nowrap; }
+/* The ores under a miner's name line up with the name, past the rank badge. */
+.pstats-mining-ores { padding-left: 2rem; }
+.pilotstats-app .table > tbody > tr.pstats-detail > td.pstats-detail-heading {
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding-top: 0.5rem;
+}
 .pstats-stack {
     display: flex;
     height: 4px;

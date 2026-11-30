@@ -174,6 +174,24 @@ def refresh_ore_prices():
         note_error("pull_all_mining_ledgers", exc)
 
 
+ORE_PRICE_LOCK = "pilotstats:ore-price-refresh"
+ORE_PRICE_LOCK_SECONDS = 300
+
+
+@shared_task
+def price_new_ores():
+    """Fetch ore prices now because a pull stored an ore with no price yet.
+
+    Many first pulls land together after connecting, so one fetch per five minutes.
+    """
+    # Django
+    from django.core.cache import cache
+
+    if not mining.prices_stale() or not cache.add(ORE_PRICE_LOCK, 1, timeout=ORE_PRICE_LOCK_SECONDS):
+        return
+    refresh_ore_prices()
+
+
 @shared_task(bind=True, max_retries=3)
 def pull_mining_ledger(self, character_id: int):
     character = EveCharacter.objects.filter(character_id=character_id).first()
@@ -210,6 +228,10 @@ def pull_mining_ledger(self, character_id: int):
     systems = mining.missing_system_names(rows.values_list("solar_system_id", flat=True).distinct())
     if systems:
         resolve_system_names.delay(systems)
+    # A first pull (or a new ore) would otherwise show 0 ISK until the next
+    # hourly run prices it.
+    if mining.unpriced_type_ids(rows.values_list("type_id", flat=True).distinct()):
+        price_new_ores.delay()
 
 
 @shared_task

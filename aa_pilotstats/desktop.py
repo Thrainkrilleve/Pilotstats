@@ -632,13 +632,20 @@ def _mining_amounts(row) -> dict:
         "units": row["units"],
         "isk": _plain(row["isk"]),
         "by_kind": {kind: _plain(row[kind]) for kind in _MINING_KINDS},
+        "units_by_kind": {kind: row[f"{kind}_units"] for kind in _MINING_KINDS},
     }
+
+
+def _ore(ore) -> dict:
+    return {"type_id": ore["type_id"], "name": ore["name"], "kind": ore["kind"], "units": ore["units"],
+            "isk": _plain(ore["isk"]) if ore["priced"] else None}
 
 
 @router.get("mining", auth=_read)
 def mining_board(request, response: HttpResponse, range: str = "30d", sort: str = "isk", group: str = ""):
     """The mining leaderboard. ``range`` 7d, 30d or all; ``sort`` isk, units, ore, moon, ice or gas;
-    ``group`` corporation or alliance. ISK is an estimate (units × ESI average price), as a decimal string."""
+    ``group`` corporation, alliance or ore (one row per ore type). ISK is an estimate
+    (units × ESI average price), as a decimal string, or null for an ore with no price yet."""
     _no_store(response)
     context = mining_board_context(range, sort, group)
     body = {
@@ -655,12 +662,17 @@ def mining_board(request, response: HttpResponse, range: str = "30d", sort: str 
                     {"name": character["name"], "units": character["units"], "isk": _plain(character["isk"])}
                     for character in row["characters"]
                 ],
+                "ores": [_ore(ore) for ore in row["ores"]],
                 "unpriced_units": row["unpriced"],
                 **_mining_amounts(row),
             }
             for index, row in enumerate(context["rows"], start=1)
         ],
     }
+    if context["ores"] is not None:
+        body["ores"] = [
+            {**_ore(ore), "pilots": ore["pilots"], "share": ore["share"]} for ore in context["ores"]
+        ]
     if context["groups"] is not None:
         body["groups"] = [
             {"id": group_row["key"], "label": group_row["label"], "known": group_row["known"],

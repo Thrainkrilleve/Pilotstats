@@ -159,6 +159,12 @@ def prices_stale(now=None) -> bool:
     return oldest is None or now - oldest > PRICE_MAX_AGE
 
 
+def unpriced_type_ids(type_ids) -> set:
+    """The given mined types that have no price row yet (not even ESI's "no price")."""
+    type_ids = set(type_ids)
+    return type_ids - set(OrePrice.objects.filter(type_id__in=type_ids).values_list("type_id", flat=True))
+
+
 def _price(value):
     return Decimal(str(value)).quantize(Decimal("0.01")) if value is not None else None
 
@@ -236,29 +242,45 @@ def _since(range_key, today=None):
     return today - timedelta(days=days - 1) if days else None
 
 
-def _value(rows) -> tuple:
-    """Units, estimated ISK and ISK per kind for ``(type_id, quantity)`` rows."""
-    type_ids = {type_id for type_id, _quantity in rows}
-    price, kind = prices(type_ids), kinds(type_ids)
+def _value(rows, price, kind) -> tuple:
+    """Units, estimated ISK, ISK and units per kind, unpriced units and per-type totals
+    for ``(type_id, quantity)`` rows."""
     units, isk = 0, Decimal(0)
     by_kind = dict.fromkeys(KINDS, Decimal(0))
+    kind_units = dict.fromkeys(KINDS, 0)
+    per_type: dict = {}
     unpriced = 0
     for type_id, quantity in rows:
         units += quantity
+        kind_units[kind[type_id]] += quantity
+        ore = per_type.setdefault(type_id, {"units": 0, "isk": Decimal(0)})
+        ore["units"] += quantity
         if type_id in price:
             value = price[type_id] * quantity
             isk += value
+            ore["isk"] += value
             by_kind[kind[type_id]] += value
         else:
             unpriced += quantity
-    return units, isk, by_kind, unpriced
+    return units, isk, by_kind, kind_units, unpriced, per_type
+
+
+def _ore_list(per_type, price, kind, type_names) -> list:
+    """Per-type totals as ``[{type_id, name, kind, units, isk, priced}]``, most ISK (then units) first."""
+    ores = [
+        {"type_id": type_id, "name": type_names.get(type_id, f"Type {type_id}"), "kind": kind[type_id],
+         "units": totals["units"], "isk": totals["isk"], "priced": type_id in price}
+        for type_id, totals in per_type.items()
+    ]
+    return sorted(ores, key=lambda ore: (-ore["isk"], -ore["units"], ore["name"]))
 
 
 def leaderboard(range_key="30d", sort_key="isk", today=None) -> list:
     """Miners ranked for the range, one row per main (alts rolled up), like the combat leaderboard.
 
-    ``{key, label, main, characters: [{name, units, isk}], units, isk,
-    ore, moon, ice, gas, unknown, unpriced}``. Opted-out pilots aren't listed.
+    ``{key, label, main, characters: [{name, units, isk}], ores: [{type_id, name, kind,
+    units, isk, priced}], units, isk, ore, moon, ice, gas, unknown (ISK per kind),
+    ore_units, moon_units, ... (units per kind), unpriced}``. Opted-out pilots aren't listed.
     """
     from .leaderboard import character_buckets
 
@@ -279,13 +301,17 @@ def leaderboard(range_key="30d", sort_key="isk", today=None) -> list:
         MiningDay.objects.filter(character_id__in=per_character.keys())
         .values_list("character_id", "character__character_name").distinct()
     )
+    type_ids = {type_id for character_rows in per_character.values() for type_id, _quantity in character_rows}
+    price, kind = prices(type_ids), kinds(type_ids)
+    type_names = dict(TypeName.objects.filter(type_id__in=type_ids).values_list("type_id", "name"))
     result: dict = {}
     for character_pk, character_rows in per_character.items():
         key, label, main, _user_id = buckets.get(character_pk, (f"char:{character_pk}", "", None, None))
-        units, isk, by_kind, unpriced = _value(character_rows)
+        units, isk, by_kind, kind_units, unpriced, per_type = _value(character_rows, price, kind)
         row = result.setdefault(key, {
-            "key": key, "label": label, "main": main, "characters": [],
+            "key": key, "label": label, "main": main, "characters": [], "_ores": {},
             "units": 0, "isk": Decimal(0), "unpriced": 0, **dict.fromkeys(KINDS, Decimal(0)),
+            **{f"{kind_name}_units": 0 for kind_name in KINDS},
         })
         row["characters"].append({"name": names.get(character_pk, ""), "units": units, "isk": isk})
         row["units"] += units
@@ -293,9 +319,15 @@ def leaderboard(range_key="30d", sort_key="isk", today=None) -> list:
         row["unpriced"] += unpriced
         for kind_name in KINDS:
             row[kind_name] += by_kind[kind_name]
+            row[f"{kind_name}_units"] += kind_units[kind_name]
+        for type_id, totals in per_type.items():
+            ore = row["_ores"].setdefault(type_id, {"units": 0, "isk": Decimal(0)})
+            ore["units"] += totals["units"]
+            ore["isk"] += totals["isk"]
     ranked = sorted(result.values(), key=lambda row: (-row[sort_key], row["label"]))
     for row in ranked:
         row["characters"].sort(key=lambda character: -character["isk"])
+        row["ores"] = _ore_list(row.pop("_ores"), price, kind, type_names)
     return ranked
 
 
@@ -331,13 +363,37 @@ def group_rows(rows, by="corporation") -> list:
             "label": getattr(main, f"{by}_name", "") if key else "",
             "known": key is not None,
             "pilots": 0, "units": 0, "isk": Decimal(0), **dict.fromkeys(KINDS, Decimal(0)),
+            **{f"{kind_name}_units": 0 for kind_name in KINDS},
         })
         group["pilots"] += 1
         group["units"] += row["units"]
         group["isk"] += row["isk"]
         for kind_name in KINDS:
             group[kind_name] += row[kind_name]
+            group[f"{kind_name}_units"] += row[f"{kind_name}_units"]
     return sorted(groups.values(), key=lambda group: (not group["known"], -group["isk"], group["label"]))
+
+
+def ore_rows(rows) -> list:
+    """The leaderboard folded into one row per ore type: what was mined, by how many pilots.
+
+    ``[{type_id, name, kind, priced, pilots, units, isk, share}]``, most ISK (then units)
+    first; ``share`` is the percentage of all units in the range.
+    """
+    ores: dict = {}
+    for row in rows:
+        for ore in row["ores"]:
+            total = ores.setdefault(ore["type_id"], {
+                "type_id": ore["type_id"], "name": ore["name"], "kind": ore["kind"], "priced": ore["priced"],
+                "pilots": 0, "units": 0, "isk": Decimal(0),
+            })
+            total["pilots"] += 1
+            total["units"] += ore["units"]
+            total["isk"] += ore["isk"]
+    all_units = sum(total["units"] for total in ores.values())
+    for total in ores.values():
+        total["share"] = round(100 * total["units"] / all_units, 1) if all_units else 0.0
+    return sorted(ores.values(), key=lambda total: (-total["isk"], -total["units"], total["name"]))
 
 
 def my_mining(user, weeks=MY_WEEKS, now=None) -> dict:

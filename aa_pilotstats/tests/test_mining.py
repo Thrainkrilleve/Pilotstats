@@ -143,11 +143,45 @@ class TaskTests(TestCase):
         with mock.patch.object(tasks.Token, "get_token", return_value=self.token), \
                 mock.patch.object(tasks.providers, "mining_ledger", return_value=[row(TODAY, 100)]), \
                 mock.patch.object(tasks.resolve_type_names, "delay") as type_names, \
-                mock.patch.object(tasks.resolve_system_names, "delay") as system_names:
+                mock.patch.object(tasks.resolve_system_names, "delay") as system_names, \
+                mock.patch.object(tasks.price_new_ores, "delay") as price_new:
             tasks.pull_mining_ledger(1000000801)
         self.assertEqual(MiningDay.objects.get().quantity, 100)
         type_names.assert_called_once_with([VELDSPAR])
         system_names.assert_called_once_with([SYSTEM])
+        price_new.assert_called_once_with()  # a first pull doesn't wait an hour for prices
+
+    def test_pull_with_every_ore_priced_fetches_no_prices(self):
+        mining.store_ledger(self.character, [row(TODAY, 50)])
+        mining.store_prices([SimpleNamespace(type_id=VELDSPAR, average_price=1.0, adjusted_price=1.0)])
+        with mock.patch.object(tasks.Token, "get_token", return_value=self.token), \
+                mock.patch.object(tasks.providers, "mining_ledger", return_value=[row(TODAY, 100)]), \
+                mock.patch.object(tasks.resolve_type_names, "delay"), \
+                mock.patch.object(tasks.resolve_system_names, "delay"), \
+                mock.patch.object(tasks.price_new_ores, "delay") as price_new:
+            tasks.pull_mining_ledger(1000000801)
+        price_new.assert_not_called()
+
+    def test_price_new_ores_fetches_once_while_locked(self):
+        from django.core.cache import cache
+
+        cache.delete(tasks.ORE_PRICE_LOCK)
+        mining.store_ledger(self.character, [row(TODAY, 100)])
+        with mock.patch.object(tasks.providers, "market_prices", return_value=[]) as fetched:
+            tasks.price_new_ores()
+            mining.store_ledger(self.character, [row(TODAY, 5, GAS)])  # another new ore within 5 minutes
+            tasks.price_new_ores()
+        fetched.assert_called_once()
+        self.assertTrue(OrePrice.objects.filter(type_id=VELDSPAR, average_price__isnull=True).exists())
+        cache.delete(tasks.ORE_PRICE_LOCK)
+        with mock.patch.object(tasks.providers, "market_prices", return_value=[]) as fetched:
+            tasks.price_new_ores()
+        fetched.assert_called_once()
+        with mock.patch.object(tasks.providers, "market_prices") as fetched:
+            cache.delete(tasks.ORE_PRICE_LOCK)
+            tasks.price_new_ores()  # every mined ore has a price row now: nothing to do
+        fetched.assert_not_called()
+        cache.delete(tasks.ORE_PRICE_LOCK)
 
     def test_pull_skips_opted_out_and_unowned(self):
         PilotSettings.objects.create(user=self.user, mining_opt_out=True)
